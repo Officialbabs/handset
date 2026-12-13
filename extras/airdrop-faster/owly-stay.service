@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep Wi-Fi on its access point while Owly's AirDrop radio is up
+BindsTo=sys-subsystem-net-devices-awdl0.device
+After=sys-subsystem-net-devices-awdl0.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/owly-stay/owly-stay add
+ExecStop=/usr/local/lib/owly-stay/owly-stay remove

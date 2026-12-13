@@ -1,0 +1,55 @@
+#!/bin/bash
+# Keeps Wi-Fi on the access point it's on while Owly's AirDrop radio (awdl0) is up, and lets it
+# roam again after. Owly shares the station's channel, so a band switch (an access point asking
+# the computer over to 2.4 GHz) cuts AirDrop off until it switches back. Run by owly-stay.service.
+#   owly-stay add | remove
+set -u
+STATE=/run/owly-stay
+say() { echo "$*"; }  # under systemd, to the journal as owly-stay
+
+stations() {  # the connected Wi-Fi stations, Owly's own choice first
+    local want
+    want=$(sed -nE 's/^\s*station\s*=\s*"([^"]+)".*/\1/p' /etc/owly/radio.toml 2>/dev/null | head -1)
+    [ -n "$want" ] && echo "$want"
+    for dev in /sys/class/net/*; do
+        dev=${dev##*/}
+        [ -d "/sys/class/net/$dev/wireless" ] && [ "$dev" != awdl0 ] && [ "$dev" != "$want" ] && echo "$dev"
+    done
+}
+
+case "${1:-}" in
+add)
+    mkdir -p "$STATE"
+    for dev in $(stations); do
+        status=$(wpa_cli -i "$dev" status 2>/dev/null) || continue
+        grep -qx "wpa_state=COMPLETED" <<<"$status" || continue
+        id=$(sed -n 's/^id=//p' <<<"$status")
+        bssid=$(sed -n 's/^bssid=//p' <<<"$status")
+        freq=$(sed -n 's/^freq=//p' <<<"$status")
+        [ -n "$id" ] && [ -n "$bssid" ] || continue
+        answer=$(wpa_cli -i "$dev" bssid "$id" "$bssid")
+        if [ "$answer" = OK ]; then
+            echo "$id" > "$STATE/$dev"
+            say "$dev stays on $bssid ($freq MHz) while AirDrop's radio is up"
+        else
+            say "$dev: couldn't hold it on $bssid: $answer"
+        fi
+        break
+    done
+    ;;
+remove)
+    for f in "$STATE"/*; do
+        [ -f "$f" ] || continue
+        dev=${f##*/}
+        id=$(cat "$f")
+        answer=$(wpa_cli -i "$dev" bssid "$id" 00:00:00:00:00:00 2>&1)
+        rm -f "$f"
+        say "$dev may roam again ($answer)"
+    done
+    ;;
+*)
+    echo "usage: owly-stay add|remove" >&2
+    exit 2
+    ;;
+esac
+exit 0

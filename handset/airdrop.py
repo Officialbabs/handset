@@ -11,7 +11,8 @@ answer to the next request. Both commands end with Handset (setpriv --pdeathsig)
 always given back.
 
 Tested with Owly 0.5.0 and an iPhone in shared mode (13 Dec 2026): a
-2.1 MB photo came in a few seconds. An iPhone lists this computer only with its AirDrop set to
+2.1 MB photo came in a few seconds, and a 51 MB video went at 2.3 MB/s with extras/airdrop-faster
+(0.5 MB/s at Owly's own rate, with stalls whenever the router moved Wi-Fi to its other band). An iPhone lists this computer only with its AirDrop set to
 Everyone for 10 Minutes.
 """
 

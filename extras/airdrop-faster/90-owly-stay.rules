@@ -1,0 +1,2 @@
+# Owly's AirDrop radio coming up starts owly-stay.service; its going away stops it.
+SUBSYSTEM=="net", KERNEL=="awdl0", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="owly-stay.service"

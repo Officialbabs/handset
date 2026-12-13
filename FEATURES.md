@@ -463,6 +463,14 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
   not. A stop button ends a send under way. Closing the window ends its sends.
 - **The AirDrop radio:** Owly lends it to one holder at a time, so sending and receiving share it:
   whichever starts second uses the radio the other holds, for as long as that holds it.
+- **Faster AirDrop** (`sudo extras/airdrop-faster/install.sh`, `--undo` to take it away):
+  - **Rate:** Owly sends at an HT rate the Wi-Fi card can send, instead of its default 12 Mbit/s.
+    That is MCS 15 on cards with two antennas, else MCS 7, with A-MSDU. Owly uses it only towards
+    a phone that says it can receive it. A 24 MB video went in 20 s instead of 49 s.
+  - **Wi-Fi hold:** a small service, owly-stay, keeps Wi-Fi on its access point while AirDrop's
+    radio is up, and lets it roam again after. In tests, the router asked mid-transfer to move the
+    computer to 2.4 GHz; with owly-stay the request was declined and a 51 MB video arrived at
+    2.3 MB/s. Nothing changes while the radio is down, and saved Wi-Fi settings aren't touched.
 
 ### Receiving from nearby phones
 
@@ -787,7 +795,7 @@ this configuration. So has receiving from nearby phones: a photo by AirDrop from
 (Owly 0.5.0, in shared mode) and a 64 MB file by Quick Share from an
 Android phone, at about 20 MB/s over Wi-Fi, each accepted from the notification. Sending too: a 51 MB
 video and a photo by Quick Share to the Android phone at about 43 MB/s, arriving byte for byte, and the
-same by AirDrop to the iPhone at about 0.6 MB/s. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
+same by AirDrop to the iPhone at about 2.3 MB/s with `extras/airdrop-faster` (0.5 MB/s without). Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
 graphics hardware haven't been tested yet.
 
 ---
@@ -814,9 +822,11 @@ graphics hardware haven't been tested yet.
   VLC for audio, and LocalSend or Chrome for everything else.
 - **AirDrop** needs Owly and a Wi-Fi card it supports. In Owly's shared mode the Wi-Fi network
   must be on channel 6, 44 or 149, and the iPhone must be set to Everyone for 10 Minutes.
-- **AirDrop is slow** through Owly on this computer's Wi-Fi card in shared mode: about 0.6 MB/s
-  sending (a 50 MB video took 85 s; one try stopped at 29 MB and had to be sent again). It suits
-  photos and documents. Quick Share, and Handset's own sends to phones set up with it, are far faster.
+- **AirDrop is slower than Quick Share** through Owly in shared mode: about 2.3 MB/s sending on the
+  test computer with `extras/airdrop-faster` installed (a 51 MB video in 22 s), 0.5 MB/s with
+  Owly's own settings. Without it, a router that moves the computer between its 2.4 and 5 GHz
+  radios (band steering) stalls AirDrop until it moves back, and sends can fail. Quick Share, and
+  Handset's own sends to phones set up with it, are far faster.
 - **Quick Share** reaches only phones on the same Wi-Fi network whose visibility is set to
   Everyone, because a computer that isn't signed in to Google can't be one of the phone's
   contacts.

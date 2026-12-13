@@ -359,8 +359,13 @@ name, or "Name’s Laptop").
   and can send with AirDrop set to Everyone for 10 Minutes, and its screen on.
 - **Android, by Quick Share,** over the same Wi-Fi network. The phone shows up and can send with
   Quick Share's visibility set to Everyone, and its screen on.
-- **Speed:** Quick Share runs at Wi-Fi speed (about 43 MB/s in testing). AirDrop through Owly is
-  much slower (about 0.6 MB/s on the test computer), so it's best for photos and documents.
+- **Speed:** Quick Share runs at Wi-Fi speed (about 43 MB/s in testing). AirDrop through Owly runs
+  at about 2.3 MB/s on the test computer with the settings below, 0.5 MB/s without them.
+- **Faster AirDrop:** `sudo extras/airdrop-faster/install.sh` (`--undo` takes it away). It does two things:
+  - It has Owly send at a modern data rate instead of its default 12 Mbit/s, in `/etc/owly/radio.toml`.
+  - It keeps Wi-Fi on its access point while AirDrop's radio is up. Owly shares the Wi-Fi channel,
+    so a router that moves the computer to its other band mid-transfer (band steering) cuts
+    AirDrop off until it moves back.
 - **Each offer received is a notification** with Accept and Decline. Answer an AirDrop offer within about
   13 seconds, because the iPhone gives up at 15. Unanswered offers are declined.
 - **Files go to Downloads,** without overwriting anything already there. A notification says
