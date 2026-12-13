@@ -442,6 +442,10 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
 - **Send** files into the folder being viewed.
 - **Search:** typing (or Ctrl+F) filters the current folder at once, then searches its subfolders.
 - **Transport:** Android over adb; iPhone through Apple's file services (AFC and house arrest).
+- **Big files go fast:** to an Android phone on plain Wi-Fi (`adb tcpip`), a file of 4 MB or more
+  goes as one direct stream, the way LocalSend sends (about 55 MB/s against adb's 16 on a Pixel 7);
+  over wireless debugging's encrypted link, or if the stream can't start, adb copies it. An
+  iPhone's big files go on two connections at once (about 18 MB/s against 10 each way).
 
 ---
 

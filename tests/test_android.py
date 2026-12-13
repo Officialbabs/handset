@@ -691,6 +691,62 @@ class FilesTest(FakeAdb):
         scanned = [a for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "scan_file" in a[1]]
         self.assertEqual(len(scanned), 2)  # the phone's apps show them now
 
+    def big_file(self, name="video.mp4", size=None):
+        here = os.path.join(self.tmp.name, name)
+        with open(here, "wb") as file:
+            file.write(os.urandom(size or android.STREAM_FROM + 12345))
+        return here
+
+    def on_phone(self, path):
+        with open(os.path.join(self.tmp.name, "sdcard", path), "rb") as file:
+            return file.read()
+
+    def pushed(self):
+        return [a for a in self.logged("log.jsonl") if a[:1] == ["push"]]
+
+    def test_a_big_file_streams_straight_to_a_phone_on_wifi(self):
+        here = self.big_file()
+        self.assertIsNone(android.push_file("127.0.0.1:5555", here, "/sdcard/Download/video.mp4"))
+        with open(here, "rb") as file:
+            self.assertEqual(self.on_phone("Download/video.mp4"), file.read())
+        self.assertEqual(self.pushed(), [])  # not through adb's own copy
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "sdcard", "Download", "video.mp4.handset-part")))
+        self.assertEqual(android.plain_wifi("127.0.0.1:5555"), ("127.0.0.1", 5555))
+
+    def test_only_the_phones_own_call_gets_the_file(self):
+        open(os.path.join(self.tmp.name, "rogue"), "w").close()  # someone else calls first
+        here = self.big_file()
+        self.assertIsNone(android.push_file("127.0.0.1:5555", here, "/sdcard/Download/video.mp4"))
+        with open(os.path.join(self.tmp.name, "rogue_got")) as file:
+            self.assertEqual(file.read(), "0")
+        self.assertEqual(len(self.on_phone("Download/video.mp4")), os.path.getsize(here))
+
+    def test_adbs_own_push_when_a_stream_isnt_worth_it_or_cant_be(self):
+        small = self.big_file("note.txt", 1000)
+        self.assertIsNone(android.push_file("127.0.0.1:5555", small, "/sdcard/Download/note.txt"))  # too small
+        big = self.big_file()
+        self.assertIsNone(android.push_file("FAKE7", big, "/sdcard/Download/a.mp4"))  # by cable
+        open(os.path.join(self.tmp.name, "encrypted"), "w").close()
+        began = time.monotonic()
+        self.assertIsNone(android.push_file("127.0.0.1:5555", big, "/sdcard/Download/c.mp4"))  # wireless debugging
+        self.assertLess(time.monotonic() - began, 3)  # the phone's no, not a wait for its call
+        os.unlink(os.path.join(self.tmp.name, "encrypted"))
+        open(os.path.join(self.tmp.name, "no_nc"), "w").close()
+        self.assertIsNone(android.push_file("127.0.0.1:5555", big, "/sdcard/Download/b.mp4"))  # no nc there
+        self.assertEqual([a[2] for a in self.pushed()], ["/sdcard/Download/note.txt", "/sdcard/Download/a.mp4",
+                                                         "/sdcard/Download/c.mp4", "/sdcard/Download/b.mp4"])
+        self.assertEqual(len(self.on_phone("Download/b.mp4")), os.path.getsize(big))
+        self.assertIsNone(android.plain_wifi("adb-FAKE7-AbCdEf._adb-tls-connect._tcp"))  # encrypted: never plain
+
+    def test_sending_big_files_over_wifi_names_them_freely(self):
+        self.put("Download/video.mp4", "on the phone already")
+        here = self.big_file()
+        sent, trouble = send_files("127.0.0.1:5555", [here])
+        self.assertIsNone(trouble)
+        self.assertEqual(sent, ["/sdcard/Download/video (2).mp4"])
+        self.assertEqual(self.on_phone("Download/video.mp4"), b"on the phone already")
+        self.assertEqual(self.pushed(), [])
+
     def test_fetching_a_file(self):
         self.put("Download/notes.txt", "hello")
         folder = os.path.join(self.tmp.name, "Downloads")

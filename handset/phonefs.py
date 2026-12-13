@@ -136,14 +136,10 @@ class Android(Phone):
     def push(self, local: str, path: str) -> bool:
         import shlex
 
-        from .android import adb_command
+        from .android import push_file
 
         target = self._on_phone(path)
-        try:
-            done = subprocess.run(adb_command(self.serial, "push", local, target), capture_output=True, timeout=3600)
-        except (OSError, subprocess.SubprocessError):
-            return False
-        if done.returncode:
+        if push_file(self.serial, local, target):
             return False
         # The phone's media index learns it, so its apps (Photos, a music app) show it now.
         self._shell(f"content call --uri content://media --method scan_file --arg {shlex.quote(target)}")

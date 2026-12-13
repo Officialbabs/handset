@@ -23,6 +23,7 @@ import time
 
 HERE = os.environ.get("FAKEADB_DIR", ".")
 SERIAL = "FAKE7"
+WIFI_SERIAL = "127.0.0.1:5555"  # the same phone over plain Wi-Fi (adb tcpip), here on this computer
 NATURAL = (1080, 2400)
 # The apps scrcpy's server lists: (name, package, the system's).
 APPS = [("Settings", "com.android.settings", True), ("Fake Chat", "org.example.chat", False),
@@ -254,6 +255,46 @@ def notification(command):
     return 0
 
 
+def stream(command):
+    """Handset's stream to the phone (android.stream_to_phone), played as the phone's toybox nc and
+    shell would: call back, say the word, keep what comes in the part file, and that under the
+    target's name only if it's all there. In FAKEADB_DIR, `no_nc`: a phone without nc; `encrypted`:
+    adb's link to it is wireless debugging's (it says no); `rogue`:
+    someone else calls first with a wrong word (how many bytes they got goes in `rogue_got`)."""
+    import shlex
+
+    if os.path.exists(os.path.join(HERE, "no_nc")):
+        print("/system/bin/sh: toybox: nc: not found", file=sys.stderr)
+        return 127
+    if os.path.exists(os.path.join(HERE, "encrypted")):  # wireless debugging's link: not adb tcpip's
+        return 4
+    words = shlex.split(command.split("; ", 1)[1])
+    word, host, port, part = words[2], words[11], int(words[12]), words[14]
+    size, target = int(words[words.index("=") + 1]), words[words.index("mv") + 3]
+    if os.path.exists(os.path.join(HERE, "rogue")):
+        got = 0
+        with socket.create_connection((host, port), timeout=5) as sock:
+            sock.sendall(b"not-the-word\n")
+            try:
+                while chunk := sock.recv(65536):
+                    got += len(chunk)
+            except OSError:
+                pass
+        with open(os.path.join(HERE, "rogue_got"), "w") as file:
+            file.write(str(got))
+    path = storage(part)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with socket.create_connection((host, port), timeout=10) as sock, open(path, "wb") as out:
+        sock.sendall(word.encode() + b"\n")
+        while chunk := sock.recv(1 << 20):
+            out.write(chunk)
+    if os.path.getsize(path) != size:
+        os.unlink(path)
+        return 3
+    os.replace(path, storage(target))
+    return 0
+
+
 def storage(path: str) -> str:
     """The phone's /sdcard: FAKEADB_DIR/sdcard."""
     return os.path.join(HERE, "sdcard", path.removeprefix("/sdcard").strip("/"))
@@ -422,10 +463,12 @@ def main(args):
                 time.sleep(seconds)
                 print(number)
             return 0
-        if serial != SERIAL:
+        if serial not in (SERIAL, WIFI_SERIAL):
             print(f"adb: device '{serial}' not found", file=sys.stderr)
             return 1
     log(args)
+    if args[:1] == ["shell"] and "toybox nc" in " ".join(args[1:]):
+        return stream(" ".join(args[1:]))
     if args == ["devices"]:
         listed = "".join(f"{serial}\tdevice\n" for serial in others())
         print(f"List of devices attached\n{SERIAL}\tdevice\n{listed}")

@@ -2116,6 +2116,128 @@ def free_name(serial: str, folder: str, name: str) -> str:
     return candidate
 
 
+# A file this big or more goes to a phone on Wi-Fi as one plain stream straight to it (stream_to_phone),
+# the way LocalSend sends: adb's own copy reached a fifth of the link's speed (16.5 against 79.7 MB/s
+# to a Pixel 7 on 5 GHz Wi-Fi, 13 Dec 2026). Smaller ones aren't worth setting a stream up for.
+STREAM_FROM = 4 * 1024 * 1024
+# The phone has this long to call back once it's asked to, and a stream this long without a byte.
+CALL_BACK_S, STREAM_IDLE_S = 10, 30
+
+
+def plain_wifi(serial: str) -> tuple[str, int] | None:
+    """The phone's address and adb port when adb reaches it over Wi-Fi by address ("ip:port"),
+    else None (by cable, or by the name wireless debugging gives it). Whether that link is
+    plain (`adb tcpip`) or wireless debugging's encrypted one only the phone can say: see
+    stream_to_phone."""
+    found = re.fullmatch(r"(\d+\.\d+\.\d+\.\d+):(\d+)", serial)
+    return (found[1], int(found[2])) if found else None
+
+
+def stream_to_phone(serial: str, local: str, target: str) -> bool:
+    """`local` straight to `target` on the phone over Wi-Fi, as one TCP stream (as LocalSend
+    sends). Only where adb's own link is the plain one (`adb tcpip`: the phone's
+    service.adb.tcp.port is the port adb reaches), so the stream gives nothing away that adb
+    wouldn't; over wireless debugging's encrypted link the phone says no and adb's push does it.
+    The phone's own nc (toybox) calls back to a port here, says the one-time word adb gave it,
+    and writes what comes into a part file, kept under the target's name only if every byte
+    came. Only that call, from the phone's address and with that word, gets the file. True when
+    the file is there."""
+    at = plain_wifi(serial)
+    if not at:
+        return False
+    phone_ip, adb_port = at
+    size = os.path.getsize(local)
+    word = secrets.token_hex(16)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect((phone_ip, 9))   # no packet: just the address here that faces the phone
+        here = probe.getsockname()[0]
+    part = shlex.quote(f"{target}.handset-part")
+    with socket.create_server((here, 0)) as server:
+        port = server.getsockname()[1]
+        command = (f"[ \"$(getprop service.adb.tcp.port)\" = {adb_port} ] || exit 4; "
+                   f"printf '%s\\n' {word} | toybox nc -n -w {CALL_BACK_S} -W {STREAM_IDLE_S} {here} {port} > {part}"
+                   f" && [ \"$(stat -c %s {part})\" = {size} ] && mv -f {part} {shlex.quote(target)}"
+                   f" || {{ rm -f {part}; exit 3; }}")
+        phone = subprocess.Popen(adb_command(serial, "shell", command),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            connection = _phones_call(server, phone, phone_ip, word)
+            if not connection:
+                return False
+            with connection, open(local, "rb") as file:
+                connection.settimeout(STREAM_IDLE_S)
+                connection.sendfile(file)
+                connection.shutdown(socket.SHUT_WR)
+            code = phone.wait(timeout=STREAM_IDLE_S + 10)
+            if code:
+                debug("streamed to the phone, but it kept nothing:", phone.stderr.read().decode(errors="replace").strip())
+            return code == 0
+        finally:
+            if phone.poll() is None:
+                phone.kill()
+                phone.wait()
+                try:
+                    shell(serial, f"rm -f {part}", timeout=10)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            phone.stderr.close()
+
+
+def _phones_call(server: socket.socket, phone: subprocess.Popen, phone_ip: str, word: str) -> socket.socket | None:
+    """The phone's call to `server`, once it has said `word`; None if the phone said no or gave up
+    first (its shell ended: 4, the link is encrypted; 127, no nc), and TimeoutError if it doesn't
+    call in time. Anyone else's call is hung up on."""
+    server.settimeout(0.2)
+    deadline = time.monotonic() + CALL_BACK_S
+    while True:
+        try:
+            connection, (caller, _) = server.accept()
+        except TimeoutError:
+            if phone.poll() is not None:
+                debug("the phone didn't take a stream:", phone.returncode, "(4: an encrypted link)")
+                return None
+            if time.monotonic() > deadline:
+                raise TimeoutError("the phone didn't call back") from None
+            continue
+        connection.settimeout(5)
+        said = b""
+        try:
+            while not said.endswith(b"\n") and len(said) < 64:
+                chunk = connection.recv(64 - len(said))
+                if not chunk:
+                    break
+                said += chunk
+        except OSError:
+            pass
+        if caller == phone_ip and said.strip() == word.encode():
+            return connection
+        connection.close()   # not the phone's call: still waiting for it
+
+
+def push_file(serial: str, local: str, target: str, timeout: float = 3600) -> str | None:
+    """A file from here to `target` on the phone: streamed straight to it over plain Wi-Fi if it's
+    big enough to be worth it (stream_to_phone), else, or if that fails, adb's own push. None when
+    it's there, else why not."""
+    if os.path.isfile(local) and os.path.getsize(local) >= STREAM_FROM and plain_wifi(serial):
+        began = time.monotonic()
+        try:
+            if stream_to_phone(serial, local, target):
+                took = time.monotonic() - began
+                debug(f"streamed {os.path.getsize(local) / 1e6:.0f} MB to the phone at "
+                      f"{os.path.getsize(local) / 1e6 / max(took, 0.001):.1f} MB/s")
+                return None
+        except (OSError, subprocess.SubprocessError, TimeoutError) as error:
+            debug("no stream to the phone, adb's push instead:", error)
+    try:
+        result = subprocess.run(adb_command(serial, "push", local, target), capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as error:
+        return str(error)
+    if result.returncode:
+        said = result.stderr.decode(errors="replace").strip().splitlines()
+        return said[-1] if said else "adb push failed"
+    return None
+
+
 def send_files(serial: str, paths: list[str], folder: str = DOWNLOADS) -> tuple[list[str], str | None]:
     """Files (or folders) from this computer to a folder on the phone, under names not taken
     there; then the phone's media index learns each file, so its apps show it now. The paths
@@ -2123,14 +2245,9 @@ def send_files(serial: str, paths: list[str], folder: str = DOWNLOADS) -> tuple[
     sent, trouble = [], None
     for path in paths:
         target = f"{folder.rstrip('/')}/{free_name(serial, folder, os.path.basename(path.rstrip('/')))}"
-        try:
-            result = subprocess.run(adb_command(serial, "push", path, target), capture_output=True, timeout=3600)
-        except (OSError, subprocess.SubprocessError) as error:
-            trouble = str(error)
-            continue
-        if result.returncode:
-            said = result.stderr.decode(errors="replace").strip().splitlines()
-            trouble = said[-1] if said else "adb push failed"
+        problem = push_file(serial, path, target)
+        if problem:
+            trouble = problem
             continue
         sent.append(target)
         if os.path.isfile(path):

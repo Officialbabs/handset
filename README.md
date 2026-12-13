@@ -333,6 +333,11 @@ To turn notifications off, use the Notifications switch in Phones and Settings, 
   - An Android phone's storage is reached over adb. An iPhone's media folders (DCIM, recordings),
     and under On My iPhone the apps that share their files, are reached through Handset's helper
     (Apple's AFC and house arrest file services).
+  - Big files are sent faster. To an Android phone on plain Wi-Fi (`adb tcpip`), a file of 4 MB or
+    more goes as one direct TCP stream: the phone's own `nc` calls back, proves itself with a
+    one-time word, and keeps the file only if every byte arrived. Over wireless debugging's
+    encrypted link adb copies it, so nothing travels in the clear that adb would have
+    encrypted. An iPhone's big files are copied on two AFC connections at once, each taking half.
 
 ## Phone audio on the computer
 
