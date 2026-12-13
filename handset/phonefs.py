@@ -134,15 +134,16 @@ class Android(Phone):
         return done.returncode == 0 and os.path.exists(local)
 
     def push(self, local: str, path: str) -> bool:
-        import shlex
-
-        from .android import push_file
+        from .android import learn_later, push_file
 
         target = self._on_phone(path)
         if push_file(self.serial, local, target):
             return False
-        # The phone's media index learns it, so its apps (Photos, a music app) show it now.
-        self._shell(f"content call --uri content://media --method scan_file --arg {shlex.quote(target)}")
+        # The phone's media index learns it, so its apps (Photos, a music app) show it; not for a
+        # new file's empty start (create), where there's nothing to learn yet and its contents
+        # follow. In the background: a second's scan each, longer than most files' own trip.
+        if os.path.getsize(local):
+            learn_later(self.serial, target)
         return True
 
     def remove(self, path: str, folder: bool) -> bool:

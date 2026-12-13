@@ -467,6 +467,10 @@ def main(args):
             print(f"adb: device '{serial}' not found", file=sys.stderr)
             return 1
     log(args)
+    if args[:1] == ["shell"] and "scan_file" in " ".join(args[1:]):
+        while os.path.exists(os.path.join(HERE, "slow_scan")):  # the phone's media index, busy
+            time.sleep(0.05)
+        return 0
     if args[:1] == ["shell"] and "toybox nc" in " ".join(args[1:]):
         return stream(" ".join(args[1:]))
     if args == ["devices"]:

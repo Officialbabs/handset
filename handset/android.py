@@ -9,6 +9,7 @@ GLib.idle_add.
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
@@ -2238,10 +2239,60 @@ def push_file(serial: str, local: str, target: str, timeout: float = 3600) -> st
     return None
 
 
+# Paths waiting for the phone's media index to learn them, by phone (learn_later).
+_to_learn: dict[str, list[str]] = {}
+_to_learn_lock = threading.Lock()
+
+
+def learn_later(serial: str, target: str):
+    """The phone's media index learns `target`, so its apps (Photos, a music app) show it: in
+    the background, as MediaProvider's scan_file is a Java tool the phone starts each time, about
+    a second (Pixel 7, 13 Dec 2026), longer than a 64 MB file's own trip over Wi-Fi. One at a time
+    per phone, in order; a path already waiting isn't asked twice."""
+    with _to_learn_lock:
+        waiting = _to_learn.get(serial)
+        if waiting is None:
+            waiting = _to_learn[serial] = []
+            threading.Thread(target=_learn, args=(serial,), name="handset-media-index", daemon=True).start()
+        if target not in waiting:
+            waiting.append(target)
+
+
+def _learn(serial: str):
+    while True:
+        with _to_learn_lock:
+            waiting = _to_learn[serial]
+            if not waiting:
+                del _to_learn[serial]
+                return
+            target = waiting.pop(0)
+        try:
+            shell(serial, f"content call --uri content://media --method scan_file --arg {shlex.quote(target)}",
+                  timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def learned(within: float = 5) -> bool:
+    """Whether every path handed to learn_later is learned, waiting up to `within` seconds for it.
+    Handset waits for this as it ends, so a file sent just before still shows in the phone's apps."""
+    deadline = time.monotonic() + within
+    while True:
+        with _to_learn_lock:
+            if not _to_learn:
+                return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+
+
+atexit.register(learned)
+
+
 def send_files(serial: str, paths: list[str], folder: str = DOWNLOADS) -> tuple[list[str], str | None]:
     """Files (or folders) from this computer to a folder on the phone, under names not taken
-    there; then the phone's media index learns each file, so its apps show it now. The paths
-    they got on the phone, and why the rest didn't go."""
+    there; then the phone's media index learns each file (learn_later), so its apps show it. The
+    paths they got on the phone, and why the rest didn't go."""
     sent, trouble = [], None
     for path in paths:
         target = f"{folder.rstrip('/')}/{free_name(serial, folder, os.path.basename(path.rstrip('/')))}"
@@ -2251,11 +2302,7 @@ def send_files(serial: str, paths: list[str], folder: str = DOWNLOADS) -> tuple[
             continue
         sent.append(target)
         if os.path.isfile(path):
-            try:
-                shell(serial, f"content call --uri content://media --method scan_file --arg {shlex.quote(target)}",
-                      timeout=30)
-            except (OSError, subprocess.SubprocessError):
-                pass
+            learn_later(serial, target)
     return sent, trouble
 
 

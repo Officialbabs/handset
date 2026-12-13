@@ -191,6 +191,7 @@ class FakeAdb(unittest.TestCase):
         android.own_scrcpy_server = lambda: os.path.join(self.tmp.name, "no-own-scrcpy")
 
     def tearDown(self):
+        android.learned(10)  # the media index's scans in the background reach this test's phone
         android.SCRCPY_SERVER, android.own_scrcpy_server = self.scrcpy
         for key, value in self.saved.items():
             if value is None:
@@ -688,8 +689,9 @@ class FilesTest(FakeAdb):
         self.assertEqual(sent, ["/sdcard/Download/photo (2).jpg", "/sdcard/Download/photo (3).jpg"])
         with open(os.path.join(self.tmp.name, "sdcard", "Download", "photo.jpg")) as file:
             self.assertEqual(file.read(), "on the phone already")
+        self.assertTrue(android.learned(10))
         scanned = [a for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "scan_file" in a[1]]
-        self.assertEqual(len(scanned), 2)  # the phone's apps show them now
+        self.assertEqual(len(scanned), 2)  # the phone's apps show them, in the background
 
     def big_file(self, name="video.mp4", size=None):
         here = os.path.join(self.tmp.name, name)
@@ -746,6 +748,18 @@ class FilesTest(FakeAdb):
         self.assertEqual(sent, ["/sdcard/Download/video (2).mp4"])
         self.assertEqual(self.on_phone("Download/video.mp4"), b"on the phone already")
         self.assertEqual(self.pushed(), [])
+
+    def test_the_media_index_learns_in_the_background_once_each(self):
+        release = os.path.join(self.tmp.name, "slow_scan")
+        open(release, "w").close()  # the phone's scans wait until this goes
+        android.learn_later("FAKE7", "/sdcard/Download/a.jpg")
+        android.learn_later("FAKE7", "/sdcard/Download/b.jpg")
+        android.learn_later("FAKE7", "/sdcard/Download/b.jpg")  # already waiting
+        self.assertFalse(android.learned(0.2))  # nothing held up meanwhile
+        os.unlink(release)
+        self.assertTrue(android.learned(10))
+        scanned = [a[1].split()[-1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "scan_file" in a[1]]
+        self.assertEqual(scanned, ["/sdcard/Download/a.jpg", "/sdcard/Download/b.jpg"])
 
     def test_fetching_a_file(self):
         self.put("Download/notes.txt", "hello")
