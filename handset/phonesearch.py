@@ -25,12 +25,14 @@ from dataclasses import dataclass
 
 from gi.repository import Gio, GLib
 
-from . import APP_ID
+from . import APP_ID, apps
 from .log import debug
 
 BUS_NAME = APP_ID + ".Sync"
 PATH = "/io/github/Officialbabs/Handset/SearchProvider"
 LIMIT = 10
+APPS_LIMIT = 4  # phone apps answered ahead of the files, at most
+APP_PREFIX = "app\n"  # a result that is a phone app's entry id; a file's id starts with its phone's
 INDEX_EVERY_S = 30 * 60  # an index this old is made again, when the phones are searched
 # A result opened while its phone is away opens when the phone's folder is back, within this long.
 OPEN_WHEN_BACK_S = 120
@@ -212,6 +214,29 @@ class Index:
         return hits
 
 
+def desktop_lists_phone_apps() -> bool:
+    """Whether a desktop that lists phone apps itself is set to (its search settings say so): the
+    apps are then left out of Handset's answer, so each shows once. No file, or one that can't
+    be read, counts as not."""
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "ada", "search.ini")
+    settings = GLib.KeyFile()
+    try:
+        settings.load_from_file(path, GLib.KeyFileFlags.NONE)
+        return settings.get_boolean("General", "phoneApps")
+    except GLib.Error:
+        return False
+
+
+def entry_hidden(app: "apps.PhoneApp") -> bool:
+    """Whether the app's entry is kept out of the desktop's lists (apps.set_hidden: its phone is away)."""
+    entry = GLib.KeyFile()
+    try:
+        entry.load_from_file(apps.entry_path(app.phone_id, app.app), GLib.KeyFileFlags.NONE)
+        return entry.get_boolean(apps.ENTRY, "NoDisplay")
+    except GLib.Error:
+        return False
+
+
 def result_id(phone_id: str, path: str) -> str:
     return f"{phone_id}\n{path}"
 
@@ -226,6 +251,24 @@ def icon_for(found: Found) -> str:
         return Gio.ThemedIcon.new("folder").to_string()
     kind = Gio.content_type_guess(found.name, None)[0]
     return Gio.content_type_get_icon(kind).to_string()
+
+
+def app_icon(app: "apps.PhoneApp") -> str:
+    """The icon the app's entry names, as the other results' icons are (a path, else a phone)."""
+    path = apps.named_icon(app.phone_id, app.app)
+    if path and os.path.isfile(path):
+        return Gio.FileIcon.new(Gio.File.new_for_path(path)).to_string()
+    return Gio.ThemedIcon.new("phone").to_string()
+
+
+def launch_app(app: "apps.PhoneApp"):
+    """The app's entry launched as the desktop would: Handset opens the app in its own window."""
+    info = Gio.DesktopAppInfo.new(app.id + ".desktop")
+    try:
+        if info:
+            info.launch([], None)
+    except GLib.Error as error:
+        debug("the phone's app didn't open:", error)
 
 
 class PhoneSearch:
@@ -345,6 +388,7 @@ class PhoneSearch:
             self.wanted()  # one away answers the next searches, once it's back
         hits = []
         here = self.phones()
+        found_apps = self._apps(terms, here)
         for phone_id in here:
             self.freshen(phone_id)  # for the next search: this one answers from the index as it is
             index = self.indexes.get(phone_id)
@@ -356,7 +400,39 @@ class PhoneSearch:
                 hits += [(points, found, phone_id) for points, found in index.search(terms)]
         # Surest first, then files before folders, newest first.
         hits.sort(key=lambda hit: (-hit[0], hit[1].folder, -hit[1].modified))
-        return [result_id(phone_id, found.path) for _points, found, phone_id in hits[:LIMIT]]
+        return found_apps + [result_id(phone_id, found.path) for _points, found, phone_id in hits[:LIMIT]]
+
+    def _phone_names(self, here: dict) -> dict[str, str]:
+        """The phones searched, here or away a moment: id → name."""
+        names = {phone_id: listing[0] for phone_id, listing in here.items()}
+        names.update(self._away(here))
+        return names
+
+    def _apps(self, terms: list[str], here: dict) -> list[str]:
+        """The phones' apps whose names answer the terms, surest first: their entries' ids, as
+        results. Only the phones the files are searched on, and no entry kept out of the desktop's
+        lists."""
+        if desktop_lists_phone_apps():
+            return []
+        names = self._phone_names(here)
+        hits = []
+        for app in apps.entries():
+            points = score(terms, app.name.casefold())
+            if points is not None and app.phone_id in names and not entry_hidden(app):
+                hits.append((-points, app.name.casefold(), app.id))
+        return [APP_PREFIX + entry_id for _points, _name, entry_id in sorted(hits)[:APPS_LIMIT]]
+
+    def _app(self, identifier: str) -> tuple[str, "apps.PhoneApp"] | None:
+        """A result that is an app: its phone's name and the app (only what's offered: anything
+        on the bus can ask)."""
+        if not identifier.startswith(APP_PREFIX):
+            return None
+        entry_id = identifier[len(APP_PREFIX):]
+        names = self._phone_names(self.phones())
+        for app in apps.entries():
+            if app.id == entry_id and app.phone_id in names and not entry_hidden(app):
+                return names[app.phone_id], app
+        return None
 
     def _found(self, identifier: str) -> tuple[str, str | None, Found] | None:
         """A result's phone's name, its folder here (None while the phone is away) and what it
@@ -379,6 +455,16 @@ class PhoneSearch:
     def metas(self, identifiers: list[str]) -> list[dict]:
         metas = []
         for identifier in identifiers:
+            if identifier.startswith(APP_PREFIX):
+                shown = self._app(identifier)
+                if shown:
+                    metas.append({
+                        "id": GLib.Variant("s", identifier),
+                        "name": GLib.Variant("s", shown[1].name),
+                        "description": GLib.Variant("s", shown[0]),
+                        "gicon": GLib.Variant("s", app_icon(shown[1])),
+                    })
+                continue
             known = self._found(identifier)
             if not known:
                 continue
@@ -394,6 +480,11 @@ class PhoneSearch:
         return metas
 
     def activate(self, identifier: str):
+        if identifier.startswith(APP_PREFIX):
+            shown = self._app(identifier)
+            if shown:
+                launch_app(shown[1])
+            return GLib.SOURCE_REMOVE
         known = self._found(identifier)
         if not known:
             return GLib.SOURCE_REMOVE

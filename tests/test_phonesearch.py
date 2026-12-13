@@ -10,7 +10,7 @@ from unittest import mock
 
 from gi.repository import GLib
 
-from handset import phonesearch
+from handset import apps, phonesearch
 from handset.iphone import FilesSession, Link
 from handset.phonesearch import Found, PhoneSearch, android_files, iphone_files, parse_find, score
 
@@ -224,11 +224,99 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class AppsSearchTest(Phones):
+    """The phones' apps, answered ahead of the files from their menu entries."""
+
+    def setUp(self):
+        super().setUp()
+        self.listed = {"pixel": [Found("/Download/Invoice.pdf", False, 10, 100.0)], "iphone": []}
+        self.here = {"pixel": ("Sam's phone", "/home/me/Phones/Sam's phone"), "iphone": ("My iPhone", "/home/me/Phones/My iPhone")}
+        self.search = PhoneSearch(lambda: {phone_id: (name, folder, lambda p=phone_id: self.listed[p])
+                                           for phone_id, (name, folder) in self.here.items()})
+        for phone_id in self.here:
+            self.search.phone_here(phone_id)
+        self.assertTrue(spin(lambda: len(self.search.indexes) == 2 and not self.search.indexing))
+        self.data = {k: os.environ.get(k) for k in ("XDG_DATA_HOME",)}
+        os.environ["XDG_DATA_HOME"] = os.path.join(self.tmp.name, "data")
+        self.chat = apps.PhoneApp("pixel", "Sam's phone", "android", "com.example.chat", "Invoice Chat")
+        self.notes = apps.PhoneApp("iphone", "My iPhone", "ios", "com.example.notes", "Notes")
+        self.far = apps.PhoneApp("other", "Sam's phone", "android", "com.example.chat", "Invoice Far")
+        for app in (self.chat, self.notes, self.far):
+            apps.write_entry(app, b"png")
+
+    def tearDown(self):
+        for key, value in self.data.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        super().tearDown()
+
+    def settings(self, text):
+        folder = os.path.join(os.environ["XDG_CONFIG_HOME"], "ada")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "search.ini"), "w") as file:
+            file.write(text)
+
+    def test_an_app_matched_by_name_ahead_of_files(self):
+        found = self.search.search(["invoice"])
+        self.assertEqual(found[0], "app\n" + self.chat.id)
+        self.assertEqual(found[1], "pixel\n/Download/Invoice.pdf")
+        self.assertNotIn("app\n" + self.far.id, found)  # its phone isn't searched
+        self.assertEqual(self.search.search(["notes"]), ["app\n" + self.notes.id])
+
+    def test_at_most_four_apps(self):
+        for number in range(6):
+            apps.write_entry(apps.PhoneApp("pixel", "Sam's phone", "android", f"com.example.game{number}", f"Game {number}"))
+        found = self.search.search(["game"])
+        self.assertEqual(len([f for f in found if f.startswith("app\n")]), 4)
+
+    def test_a_hidden_entry_is_left_out(self):
+        apps.set_hidden("pixel", "com.example.chat", True)
+        self.assertEqual(self.search.search(["invoice chat"]), [])
+        self.assertEqual(self.search.metas(["app\n" + self.chat.id]), [])
+        apps.set_hidden("pixel", "com.example.chat", False)
+        self.assertEqual(self.search.search(["invoice chat"]), ["app\n" + self.chat.id])
+
+    def test_ids_round_trip_through_metas(self):
+        found = self.search.search(["invoice"])
+        metas = {m["id"].unpack(): {k: v.unpack() for k, v in m.items()} for m in self.search.metas(found)}
+        self.assertEqual(set(metas), set(found))
+        shown = metas["app\n" + self.chat.id]
+        self.assertEqual((shown["name"], shown["description"]), ("Invoice Chat", "Sam's phone"))
+        self.assertEqual(shown["gicon"], phonesearch.app_icon(self.chat))
+        self.assertIn(apps.named_icon("pixel", "com.example.chat"), shown["gicon"])
+        self.assertEqual(self.search.metas(["app\ncom.example.nothing"]), [])
+
+    def test_an_app_opened_by_its_entry(self):
+        with mock.patch.object(phonesearch.Gio, "DesktopAppInfo") as info, \
+                mock.patch.object(phonesearch, "open_here") as opened:
+            self.search.activate("app\n" + self.chat.id)
+            self.search.activate("app\ncom.example.nothing")  # never offered: nothing
+        info.new.assert_called_once_with(self.chat.id + ".desktop")
+        info.new.return_value.launch.assert_called_once_with([], None)
+        self.assertEqual(opened.call_count, 0)
+
+    def test_left_out_when_the_desktop_lists_phone_apps(self):
+        self.settings("[General]\nphoneApps=true\n")
+        self.assertFalse([f for f in self.search.search(["invoice"]) if f.startswith("app\n")])
+        self.settings("[General]\nphoneApps=false\n")
+        self.assertTrue(self.search.search(["invoice"])[0].startswith("app\n"))
+
+    def test_a_missing_or_unreadable_setting_counts_as_false(self):
+        self.assertFalse(phonesearch.desktop_lists_phone_apps())
+        self.settings("not an ini file\n\x00[")
+        self.assertFalse(phonesearch.desktop_lists_phone_apps())
+        self.settings("[General]\nphoneApps=maybe\n")
+        self.assertFalse(phonesearch.desktop_lists_phone_apps())
+        self.assertTrue(self.search.search(["invoice"])[0].startswith("app\n"))
+
+
 class OnTheBusTest(unittest.TestCase):
     """Only while there's something to search: none, and the desktop's search finds no one to ask."""
 
     def test_the_search_is_offered_only_while_a_phone_can_be_searched(self):
-        from handset import phonesearch
+        from handset import apps, phonesearch
 
         owned = []
         saved = phonesearch.Gio.bus_own_name, phonesearch.Gio.bus_unown_name
