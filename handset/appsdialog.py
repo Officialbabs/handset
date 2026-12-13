@@ -49,7 +49,7 @@ class AppsDialog(Adw.Dialog):
                                      margin_bottom=12))
         loading = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, valign=Gtk.Align.CENTER)
         loading.append(Adw.Spinner(width_request=32, height_request=32))
-        loading.append(Gtk.Label(label=f"Asking {phone.name} for its apps…"))
+        loading.append(Gtk.Label(label="Asking for apps…", css_classes=["ada-subtext"]))
         self.problem = Adw.StatusPage(icon_name="phone-symbolic")
         self.stack = Gtk.Stack(vexpand=True)
         self.stack.add_named(loading, "loading")
@@ -76,7 +76,7 @@ class AppsDialog(Adw.Dialog):
         else:
             self.serial = android.find_serial(phone.id, phone.address, phone.port)
             if not self.serial:
-                listed = f"{phone.name} isn't connected: plug it in, or keep it on the same Wi-Fi."
+                listed = f"{phone.name} isn't connected. Plug it in, or keep it on the same Wi-Fi."
             else:
                 found = android.list_apps(self.serial)
                 listed = found if isinstance(found, str) else [
@@ -109,7 +109,7 @@ class AppsDialog(Adw.Dialog):
 
     def _listed(self, listed):
         if isinstance(listed, str):
-            self.problem.set_title("No apps to show")
+            self.problem.set_title("Couldn't list apps")
             self.problem.set_description(listed)
             self.stack.set_visible_child_name("problem")
             return GLib.SOURCE_REMOVE
@@ -152,6 +152,7 @@ class AppsDialog(Adw.Dialog):
     @staticmethod
     def _pin_tip(pin: Gtk.ToggleButton):
         pin.set_tooltip_text("Unpin from the dock" if pin.get_active() else "Pin to the dock")
+        pin.update_property([Gtk.AccessibleProperty.LABEL], ["Pin to the dock"])
 
     # ---- Opening and pinning -----------------------------------------------------------------
 

@@ -1,0 +1,205 @@
+/* Handset's stylesheet (look.py puts the colour variables in front of it). Surfaces are told apart
+   by tone, space and shadow, never by a line: borders and hairlines are switched off, and the only
+   strokes are the focus ring and an empty check or radio. Secondary words take the sub colour,
+   never ink at a lower opacity. Shapes: corners 4, 8, 12, 16 and capsule; controls 28, 32 and 40;
+   rows 52 and 68. */
+
+/* ---- Text ---- */
+window, dialog { font-family: "Ada Sans", "Noto Sans", sans-serif; font-size: 14px; font-variation-settings: "opsz" 14; }
+label.ada-title { font-size: 28px; font-weight: %STRONG%; font-variation-settings: "opsz" 28; color: var(--ada-ink); }
+label.ada-subtext { font-size: 14px; color: var(--ada-sub); }
+label.ada-bar-title { font-size: 18px; font-weight: %STRONG%; font-variation-settings: "opsz" 18; opacity: 0;
+                      transition: opacity 160ms ease; }
+label.ada-bar-title.shown { opacity: 1; }
+headerbar:backdrop label.ada-bar-title { color: var(--ada-sub); }
+.title-1 { font-size: 28px; font-weight: %STRONG%; }
+.title-2 { font-size: 18px; font-weight: %STRONG%; }
+.title-3, .title-4, .heading { font-size: 14px; font-weight: %STRONG%; }
+.caption, .dim-label, .subtitle, .caption-heading { font-size: 12px; font-weight: 400; color: var(--ada-sub); opacity: 1; }
+.dimmed { opacity: 1; color: var(--ada-sub); }
+.monospace { font-family: "Ada Mono", monospace; }
+.numeric { font-variant-numeric: tabular-nums; }
+link, label link { color: var(--ada-accent-text); }
+selection, text selection { background: var(--ada-accent-tint); color: inherit; }
+window:backdrop selection, window:backdrop text selection { background: var(--ada-strong-fill); }
+
+/* ---- Focus: the ink ring, 2 px, 2 px out; never the accent; it leaves with the keyboard ---- */
+*:focus-visible { outline: 2px solid var(--ada-ring); outline-offset: 2px; }
+list.boxed-list > row:focus-visible, row:focus-visible, .navigation-sidebar > row:focus-visible { outline-offset: -2px; }
+entry:focus-within { outline: 2px solid var(--ada-ring); outline-offset: 2px; }
+window:backdrop *:focus-visible, window:backdrop entry:focus-within { outline-color: transparent; }
+
+/* ---- Window and bar: one sheet, no band and no line under it ---- */
+window.csd { border-radius: 16px; box-shadow: var(--ada-e3); }
+window.csd:backdrop { box-shadow: var(--ada-e2); }
+window.maximized, window.tiled, window.fullscreen { border-radius: 0; }
+headerbar { min-height: 52px; background: var(--ada-base); box-shadow: none; border: none; transition: background 160ms ease; }
+headerbar:backdrop, headerbar:backdrop label, headerbar:backdrop image { color: var(--ada-sub); }
+headerbar button, headerbar windowcontrols button { background: transparent; color: var(--ada-ink); padding: 0; min-width: 32px; }
+headerbar button:hover, headerbar windowcontrols button:hover { background: var(--ada-control-fill); }
+headerbar windowcontrols { margin-right: 8px; }
+toolbarview > .top-bar, toolbarview > .bottom-bar { box-shadow: none; border: none; background: var(--ada-base); }
+scrolledwindow.ada-page { background: var(--ada-ground); }
+.ada-page > viewport, .ada-page > viewport > * { background: transparent; }
+floating-sheet > sheet.background, bottom-sheet > sheet.background { background: var(--ada-raised); box-shadow: var(--ada-e3); border-radius: 16px; }
+floating-sheet > dimming, bottom-sheet > dimming { background: var(--ada-dim); }
+sheet toolbarview > .top-bar, sheet toolbarview > .bottom-bar, sheet headerbar { background: var(--ada-raised); }
+/* In a dialog the rows are wells on the raised sheet (the language's rows inside a card) */
+sheet .ada-page, sheet navigation-view-page, sheet navigation-view, sheet toolbarview { background: transparent; }
+sheet list.boxed-list > row, sheet row.entry { background: var(--ada-well); }
+
+/* ---- Buttons: 32 high, corners 8, regular words; the one primary carries the accent ---- */
+button { min-height: 32px; padding: 0 16px; border-radius: 8px; font-weight: 400; box-shadow: none; border: none;
+         background: var(--ada-control-fill); color: var(--ada-ink); transition: background 160ms ease; }
+button:hover { background-image: linear-gradient(var(--ada-hover), var(--ada-hover)); }
+button:active { background-image: linear-gradient(var(--ada-press), var(--ada-press)); border-radius: 4px; }
+button:disabled { opacity: 0.4; }
+button.flat { background: transparent; color: var(--ada-accent-text); }
+button.flat:active { border-radius: 8px; }
+button.image-button, button.circular, button.flat.image-button { min-width: 32px; padding: 0; color: var(--ada-ink); }
+button.image-button image, button.circular image { -gtk-icon-size: 20px; }
+button.suggested-action { background: var(--ada-accent); color: var(--ada-on-accent); font-weight: %STRONG%; }
+button.suggested-action:hover { background-image: linear-gradient(rgba(0,0,0,0.05), rgba(0,0,0,0.05)); }
+button.suggested-action:active { background-image: linear-gradient(rgba(0,0,0,0.10), rgba(0,0,0,0.10)); }
+window:backdrop button.suggested-action { background: var(--ada-control-fill); color: var(--ada-ink); }
+button.destructive-action { background: var(--ada-bad-tint); color: var(--ada-bad); font-weight: %STRONG%; }
+button:checked { background: var(--ada-accent-tint); color: var(--ada-ink); }
+button.pill { min-height: 40px; padding: 0 24px; border-radius: 999px; font-weight: %STRONG%; }
+button.ada-plain { background: transparent; color: var(--ada-accent-text); }
+
+/* ---- Switch: 38 x 22, the knob 14 off and 18 on ---- */
+switch { min-width: 38px; min-height: 22px; padding: 0; border-radius: 999px; background: var(--ada-control);
+         box-shadow: none; border: none; outline-offset: 2px; transition: background 160ms ease; }
+switch:checked { background: var(--ada-state); color: var(--ada-on-state); }
+switch > slider { min-width: 14px; min-height: 14px; margin: 4px; border-radius: 999px; background: #FFFFFF;
+                  box-shadow: var(--ada-e1); border: none; outline: none; }
+switch:checked > slider { min-width: 18px; min-height: 18px; margin: 2px; background: var(--ada-on-state); }
+switch:disabled { opacity: 0.4; }
+switch image { color: transparent; }
+
+/* ---- Check and radio: the empty box is the one allowed stroke, 1.5 px in sub ---- */
+check, radio { min-width: 16px; min-height: 16px; background: none; border: none; box-shadow: inset 0 0 0 1.5px var(--ada-sub); }
+check { border-radius: 4px; }
+radio { border-radius: 999px; }
+check:hover, radio:hover { box-shadow: inset 0 0 0 1.5px var(--ada-ink); }
+check:checked, check:indeterminate, radio:checked { background: var(--ada-state); color: var(--ada-on-state); box-shadow: none; }
+
+/* ---- Fields: a fill and nothing else, no edge in any state ---- */
+entry, spinbutton { min-height: 32px; padding: 0 16px; border-radius: 8px; background: var(--ada-field);
+                    color: var(--ada-ink); border: none; box-shadow: none; }
+entry:hover { background-image: linear-gradient(var(--ada-hover), var(--ada-hover)); }
+entry:focus-within { background: var(--ada-container); background-image: none; }
+entry:disabled { background: transparent; opacity: 1; color: var(--ada-sub); }
+entry.error { background: var(--ada-bad-tint); outline: none; }
+entry > text > placeholder, entry placeholder { color: var(--ada-sub); opacity: 1; }
+entry.search, searchentry { border-radius: 999px; }
+searchentry > image { color: var(--ada-sub); }
+
+/* ---- Grouped pages: rows are tiles 2 px apart on the ground, 12 at a group's ends, 4 at the joints ---- */
+list.boxed-list, list.boxed-list-separate, list.rich-list { background: none; box-shadow: none; border: none; border-radius: 0; }
+list.boxed-list > row, list.boxed-list-separate > row { background: var(--ada-tile); color: var(--ada-ink); min-height: 52px;
+    border: none; box-shadow: none; border-radius: 4px; margin: 0 0 2px 0; padding: 0; }
+list.boxed-list > row:first-child, list.boxed-list-separate > row:first-child { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+list.boxed-list > row:last-child, list.boxed-list-separate > row:last-child { border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px; margin-bottom: 0; }
+list.boxed-list > row:only-child, list.boxed-list-separate > row:only-child { border-radius: 12px; }
+list.boxed-list > row.activatable:hover { background-image: linear-gradient(var(--ada-hover), var(--ada-hover)); }
+list.boxed-list > row.activatable:active { background-image: linear-gradient(var(--ada-press), var(--ada-press)); }
+list.boxed-list > row.expander row.header, row.expander > box > list { background: transparent; }
+row > box.header { margin: 0; padding: 0 16px; min-height: 52px; border-spacing: 16px; }
+row > box.header > .prefixes:dir(ltr), row > box.header > .icon:dir(ltr) { margin-right: 0; }
+row > box.header > .prefixes:dir(rtl), row > box.header > .icon:dir(rtl) { margin-left: 0; }
+row > box.header > .suffixes { border-spacing: 8px; }
+row.has-subtitle > box.header { min-height: 68px; }
+row > box.header > box.title { margin-top: 16px; margin-bottom: 16px; }
+row .title, row label.title { font-size: 14px; font-weight: 400; color: var(--ada-ink); }
+row .subtitle, row label.subtitle { font-size: 12px; color: var(--ada-sub); opacity: 1; }
+row.property > box.header > box.title > .subtitle { opacity: 1; }
+row image.prefix, row > box.header > box.prefixes > image { color: var(--ada-sub); -gtk-icon-size: 20px; }
+row > box.header > box.suffixes > image { color: var(--ada-sub); -gtk-icon-size: 16px; }
+row.entry { background: var(--ada-tile); }
+row.entry > box.header > .editable-area, row.entry text { background: transparent; box-shadow: none; }
+row.entry:focus-within { outline: 2px solid var(--ada-ring); outline-offset: -2px; }
+row .ada-value { color: var(--ada-sub); font-size: 14px; }
+.card, .ada-card { background: var(--ada-container); border-radius: 12px; box-shadow: none; border: none; }
+/* A row that acts at once: its words in the accent, or red when it destroys; no glyph */
+row.button-row, list.boxed-list > row.button-row { background: var(--ada-tile); min-height: 52px; }
+row.button-row > .content, row.button-row > box { padding: 0 16px; }
+row.button-row label, row.button-row .title { color: var(--ada-accent-text); font-weight: 400; }
+row.button-row.suggested-action { background: var(--ada-tile); }
+row.button-row.destructive-action { background: var(--ada-tile); }
+row.button-row.destructive-action label, row.button-row.destructive-action .title { color: var(--ada-bad); }
+row.button-row:disabled label { color: var(--ada-sub); }
+/* The group's own header: on the tiles' outer edge, sub, 28 above and 8 below */
+preferencesgroup > box, preferencesgroup > box box.labels { border-spacing: 0; }
+preferencesgroup > box > box.header, preferencesgroup > box > box.header:not(.single-line) { margin-top: 12px; margin-bottom: 8px; min-height: 0; }
+preferencesgroup > box > box.header > box > label { padding: 0; }
+preferencesgroup > box > box.header > box > label { font-size: 14px; font-weight: %STRONG%; color: var(--ada-sub); }
+preferencesgroup > box > box.header > box > label.dimmed, preferencesgroup > box > box.header > box > label.body {
+    font-size: 12px; font-weight: 400; color: var(--ada-sub); margin-top: 4px; }
+preferencesgroup + preferencesgroup box.header { margin-top: 12px; }
+preferencesgroup.ada-first > box > box.header { margin-top: 0; }
+
+/* ---- Menus and popovers: raised, md 12, items 32 and corners 8, no line between groups ---- */
+popover > contents { background: var(--ada-raised); color: var(--ada-ink); border: none; border-radius: 12px; box-shadow: var(--ada-e3); padding: 4px; }
+popover > arrow { background: transparent; border: none; min-width: 0; min-height: 0; }
+popover.menu modelbutton, popover.menu row { min-height: 32px; padding: 0 12px; border-radius: 8px; font-weight: 400; background: transparent; }
+popover.menu modelbutton:hover, popover.menu modelbutton:focus { background: var(--ada-hover); }
+popover.menu modelbutton:active { background: var(--ada-press); }
+popover.menu modelbutton:checked { color: var(--ada-accent-text); }
+popover.menu separator { background: none; min-height: 8px; margin: 0; border: none; }
+popover.menu accelerator { color: var(--ada-sub); }
+separator { background: none; min-height: 0; min-width: 0; }
+tooltip.background { background: var(--ada-ink); color: var(--ada-canvas); border-radius: 8px; padding: 4px 8px; font-size: 12px;
+                     box-shadow: none; border: none; }
+tooltip.background label { color: var(--ada-canvas); }
+
+/* ---- Toast: a capsule on e2, its action a labelled capsule ---- */
+toast { background: var(--ada-raised); color: var(--ada-ink); border-radius: 999px; padding: 4px 4px 4px 16px; box-shadow: var(--ada-e2); border: none; margin-bottom: 16px; }
+toast label { font-size: 14px; color: var(--ada-ink); }
+toast button { min-height: 28px; border-radius: 999px; background: var(--ada-strong-fill); font-weight: %STRONG%; }
+
+/* ---- Dialogs: raised, corners 16, the answers trailing and 8 apart ---- */
+dialog.alert, window.dialog { background: var(--ada-raised); border-radius: 16px; box-shadow: var(--ada-e3); }
+dialog.alert .heading, dialog.alert .title-2 { font-size: 18px; font-weight: %STRONG%; color: var(--ada-ink); }
+dialog.alert .body { font-size: 14px; color: var(--ada-ink); }
+dialog.alert button.response, dialog.alert button { min-height: 32px; border-radius: 8px; }
+dialog.alert button.destructive-action { background: var(--ada-bad-tint); color: var(--ada-bad); }
+
+/* ---- Progress and scales ---- */
+progressbar trough { min-height: 6px; border-radius: 999px; background: var(--ada-strong-fill); border: none; box-shadow: none; }
+progressbar progress { min-height: 6px; border-radius: 999px; background: var(--ada-state); border: none; }
+progressbar > text { font-variant-numeric: tabular-nums; }
+scale trough { min-height: 4px; border-radius: 999px; background: var(--ada-control); border: none; box-shadow: none; }
+scale highlight, scale fill { background: var(--ada-state); border-radius: 999px; border: none; }
+scale slider { min-width: 18px; min-height: 18px; border-radius: 999px; background: #FFFFFF; border: none;
+               box-shadow: 0 1px 3px rgba(0,0,0,.35), 0 4px 10px rgba(0,0,0,.18); }
+
+/* ---- Scroll bars: a thumb alone, 4 px and 8 px near ---- */
+scrollbar, scrollbar trough { background: none; border: none; box-shadow: none; }
+scrollbar slider { min-width: 4px; min-height: 32px; border-radius: 999px; background: var(--ada-control); margin: 2px; border: none; }
+scrollbar:hover slider, scrollbar slider:active { min-width: 8px; }
+
+/* ---- Empty states and errors: a 32 glyph in sub, a headline, one line, at most one action ---- */
+statuspage { padding: 48px 32px; }
+statuspage > scrolledwindow > viewport > box > clamp > box > image, statuspage image.icon { -gtk-icon-size: 32px; color: var(--ada-sub);
+    opacity: 1; margin-bottom: 8px; min-width: 32px; min-height: 32px; }
+statuspage .title, statuspage .title-1 { font-size: 18px; font-weight: %STRONG%; }
+statuspage .description { font-size: 14px; color: var(--ada-sub); }
+statuspage.compact .title { font-size: 18px; }
+
+/* ---- Tones: a glyph or words always go with them ---- */
+image.success, label.success { color: var(--ada-good); }
+image.warning, label.warning { color: var(--ada-warn); }
+image.error, label.error { color: var(--ada-bad); }
+image.accent, label.accent { color: var(--ada-accent-text); }
+.ada-bad { color: var(--ada-bad); }
+
+/* ---- Pictures (a phone's own) are bare: no plate, no frame ---- */
+image.ada-picture { background: none; border: none; box-shadow: none; padding: 0; }
+
+/* A row that acts at once: its words in the accent, or red when it destroys */
+row.ada-act > box.header .title { color: var(--ada-accent-text); }
+row.ada-act-bad > box.header .title { color: var(--ada-bad); }
+row > box.header > box.suffixes > image.success { color: var(--ada-good); }
+row > box.header > box.suffixes > image.warning { color: var(--ada-warn); }

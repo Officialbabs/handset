@@ -405,7 +405,7 @@ class Window(Adw.ApplicationWindow):
         off = Gtk.Label(label="Screen off")
         off.add_css_class("title")
         words.append(off)
-        words.append(Gtk.Label(label="Click to wake it"))
+        words.append(Gtk.Label(label="Select to wake it"))
         self.asleep.append(words)
         # An iPhone's one screen is in another of its windows: this one's last picture, dimmed.
         self.away = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, can_target=False, visible=False,
@@ -416,7 +416,7 @@ class Window(Adw.ApplicationWindow):
         self.away_where = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
         self.away_where.add_css_class("title")
         self.away.append(self.away_where)
-        self.away.append(Gtk.Label(label="Click to show it here"))
+        self.away.append(Gtk.Label(label="Select to show it here"))
         # A locked phone's PIN pad shows black: the phone hides it from screen sharing.
         self.hidden = Gtk.Label(label="The phone hides its PIN pad from screen sharing.\n"
                                       "Type your PIN, then press Enter.",
@@ -429,19 +429,19 @@ class Window(Adw.ApplicationWindow):
         self.frame = Gtk.AspectFrame(ratio=0.45, obey_child=False, child=self.screen)
 
         self.status = Adw.StatusPage(icon_name="phone-symbolic", vexpand=True)
-        self.again = Gtk.Button(label="Try Again", halign=Gtk.Align.CENTER)
+        self.again = Gtk.Button(label="Try again", halign=Gtk.Align.CENTER)
         self.again.add_css_class("pill")
         self.again.connect("clicked", lambda _b: self._open())
-        self.wake_button = Gtk.Button(label="Wake It", halign=Gtk.Align.CENTER, visible=False)
+        self.wake_button = Gtk.Button(label="Wake it", halign=Gtk.Align.CENTER, visible=False)
         self.wake_button.add_css_class("pill")
         self.wake_button.add_css_class("suggested-action")
         self.wake_button.connect("clicked", lambda _b: self.device and self.device.wake())
-        self.here_button = Gtk.Button(label="Show Here", halign=Gtk.Align.CENTER, visible=False)
+        self.here_button = Gtk.Button(label="Show here", halign=Gtk.Align.CENTER, visible=False)
         self.here_button.add_css_class("pill")
         self.here_button.add_css_class("suggested-action")
         self.here_button.connect("clicked", lambda _b: self.take_screen())
         # Setting a phone up (in the desktop's phone settings, or Handset's own steps).
-        self.setup_button = Gtk.Button(label="Set Up a Phone…", halign=Gtk.Align.CENTER, visible=False)
+        self.setup_button = Gtk.Button(label="Set up a phone…", halign=Gtk.Align.CENTER, visible=False)
         self.setup_button.add_css_class("pill")
         self.setup_button.add_css_class("suggested-action")
         self.setup_button.connect("clicked", lambda _b: self._set_up_phone())
@@ -487,7 +487,7 @@ class Window(Adw.ApplicationWindow):
         chosen.append(self._control("camera-photo-symbolic", "Screenshot (Ctrl+Shift+S)", "win.screenshot"))
         # An Android phone's own screen off while it's shown here (screenoff.py): a switch.
         self.screen_off_button = Gtk.ToggleButton(icon_name="display-brightness-symbolic", action_name="win.screen-off",
-                                                  tooltip_text="Phone screen off (Ctrl+Shift+O)", visible=False,
+                                                  tooltip_text="Phone screen off · Ctrl+Shift+O", visible=False,
                                                   valign=Gtk.Align.CENTER, can_focus=False, focus_on_click=False)
         self.screen_off_button.add_css_class("handset-control")
         chosen.append(self.screen_off_button)
@@ -654,7 +654,7 @@ class Window(Adw.ApplicationWindow):
             if not done:  # as it's shown here
                 texture = self.picture.get_paintable()
                 if not isinstance(texture, Gdk.Texture):
-                    self.say("The screenshot didn't work")
+                    self.say("Couldn't take the screenshot")
                     return GLib.SOURCE_REMOVE
                 texture.save_to_png(path)
             self._screenshot_taken(path)
@@ -730,7 +730,7 @@ class Window(Adw.ApplicationWindow):
         full = self.is_fullscreen()
         self.body.set_bare(full)
         self.fullscreen_button.set_icon_name("view-restore-symbolic" if full else "view-fullscreen-symbolic")
-        self.fullscreen_button.set_tooltip_text("Leave full screen (F11)" if full else "Full screen (F11)")
+        self.fullscreen_button.set_tooltip_text("Leave full screen · F11" if full else "Full screen · F11")
         if full and self.controls.get_parent() is self.above:
             self.above.set_child(None)
             self.floating.set_child(self.controls)
@@ -790,30 +790,30 @@ class Window(Adw.ApplicationWindow):
         camera = self._webcam_menu()
         if self.phone_app:
             pinned = apps.is_pinned(self.phone_app.phone_id, self.phone_app.app)
-            menu.append("Unpin from the Dock" if pinned else "Pin to the Dock", "win.unpin" if pinned else "win.pin")
-            menu.append("Show the Whole Phone", "win.whole-phone")
-            menu.append("Phone Files…", "win.phone-files")
-            menu.append("Take a Screenshot", "win.screenshot")
-            menu.append("Play Sound Here", "win.sound-here")
+            menu.append("Unpin from the dock" if pinned else "Pin to the dock", "win.unpin" if pinned else "win.pin")
+            menu.append("Show the whole phone", "win.whole-phone")
+            menu.append("Phone files…", "win.phone-files")
+            menu.append("Take a screenshot", "win.screenshot")
+            menu.append("Play sound here", "win.sound-here")
             if self.phone and self.phone.platform == "android":
-                menu.append("Phone Screen Off", "win.screen-off")
+                menu.append("Phone screen off", "win.screen-off")
             if camera:
-                menu.append_submenu("Use Camera as Webcam", camera)
+                menu.append_submenu("Use camera as webcam", camera)
         else:
-            menu.append("Phone Apps…", "win.phone-apps")
-            menu.append("Phone Files…", "win.phone-files")
-            menu.append("Take a Screenshot", "win.screenshot")
-            menu.append("Play Sound Here", "win.sound-here")
+            menu.append("Phone apps…", "win.phone-apps")
+            menu.append("Phone files…", "win.phone-files")
+            menu.append("Take a screenshot", "win.screenshot")
+            menu.append("Play sound here", "win.sound-here")
             if self.phone and self.phone.platform == "android":
-                menu.append("Phone Screen Off", "win.screen-off")
+                menu.append("Phone screen off", "win.screen-off")
             if camera:
-                menu.append_submenu("Use Camera as Webcam", camera)
-            menu.append("Pair an iPhone for Notifications…", "win.pair-iphone")
-            menu.append("New Window", "app.new-window")
-            menu.append("Phones and Settings…", "app.phones")
+                menu.append_submenu("Use camera as webcam", camera)
+            menu.append("Pair an iPhone for notifications…", "win.pair-iphone")
+            menu.append("New window", "app.new-window")
+            menu.append("Phones and settings…", "app.phones")
         if window:
             section = Gio.Menu()
-            section.append("Leave Full Screen" if self.is_fullscreen() else "Full Screen", "win.fullscreen")
+            section.append("Leave full screen" if self.is_fullscreen() else "Full screen", "win.fullscreen")
             section.append("Minimize", "win.minimize-window")
             section.append("Close", "window.close")
             menu.append_section(None, section)
@@ -842,7 +842,7 @@ class Window(Adw.ApplicationWindow):
             return None
         self.lookup_action("webcam").set_state(GLib.Variant("s", webcam.running(self.phone.id) or "off"))
         camera = Gio.Menu()
-        for label, facing in (("Off", "off"), ("Back Camera", "back"), ("Front Camera", "front")):
+        for label, facing in (("Off", "off"), ("Back camera", "back"), ("Front camera", "front")):
             camera.append(label, f"win.webcam::{facing}")
         return camera
 
@@ -864,7 +864,7 @@ class Window(Adw.ApplicationWindow):
 
         threading.Thread(target=switch, daemon=True).start()
         if facing != "off":
-            self.say(f"{phone.name}'s camera is a webcam now: pick “{phone.name} camera” in your video app")
+            self.say(f"{phone.name}'s camera is a webcam now: choose “{phone.name} camera” in your video app")
 
     def _pair_iphone(self):
         """This computer, visible to iPhones for a few minutes: one paired from its Bluetooth
@@ -873,7 +873,7 @@ class Window(Adw.ApplicationWindow):
 
         start_if_needed()
         ask_to_pair_iphone()
-        self.say("On the iPhone: Settings › Bluetooth, then pick this computer")
+        self.say("On the iPhone: Settings › Bluetooth, then choose this computer")
 
     def show_phone_apps(self):
         """The phone's apps, to open one in a window of its own or pin it to the dock."""
@@ -1108,7 +1108,7 @@ class Window(Adw.ApplicationWindow):
     def _dialled(self, phone_id: str, connected: bool):
         self.dialling = None
         if not connected and self.phone and self.phone.id == phone_id and not self.phone.online:
-            self._show_status("phone-symbolic", f"{self.phone.name} isn't connected",
+            self._show_status("phone-symbolic", f"Couldn't send: {self.phone.name} isn't connected",
                               "Plug it in, or keep it on the same Wi-Fi as this computer.")
         return GLib.SOURCE_REMOVE
 
@@ -1254,7 +1254,7 @@ class Window(Adw.ApplicationWindow):
         if not paths or not self.phone:
             return False
         if not files:
-            self.say(f"{self.phone.name} isn't connected")
+            self.say(f"Couldn't send: {self.phone.name} isn't connected")
             return False
         name = self.phone.name
         count = f"{len(paths)} files" if len(paths) > 1 else os.path.basename(paths[0].rstrip("/"))
@@ -1294,7 +1294,7 @@ class Window(Adw.ApplicationWindow):
         """How to have dropped photos land in the iPhone's Photos: a shortcut, made once."""
         from .iphone import FilesSession
 
-        dialog = Adw.AlertDialog(heading="Put Dropped Photos in Photos", body=(
+        dialog = Adw.AlertDialog(heading="Put dropped photos in Photos", body=(
             "On the iPhone, once:\n"
             "1. Photos › Albums › + › New Album, named “Handset”.\n"
             f"2. Shortcuts › + , named “{FilesSession.PHOTOS_SHORTCUT}”.\n"
@@ -1302,7 +1302,8 @@ class Window(Adw.ApplicationWindow):
             "4. Add “Save to Photo Album”: Handset. Done.\n\n"
             "Then photos and videos dropped here go to that album (keep the iPhone unlocked). "
             "These ones are in Files › On My iPhone › LocalSend › Handset for now."))
-        dialog.add_response("ok", "OK")
+        dialog.add_response("close", "Close")
+        dialog.set_close_response("close")
         dialog.present(self)
         return GLib.SOURCE_REMOVE
 
@@ -1460,7 +1461,7 @@ class Window(Adw.ApplicationWindow):
     def _launched(self, opened: bool, why: str):
         """The iPhone opened this window's app (or didn't: locked, mostly)."""
         if not opened and self.phone_app:
-            self.say(f"{self.phone_app.name} didn't open. {why}")
+            self.say(f"Couldn't open {self.phone_app.name}: {why}")
 
     def open_app(self, app: str):
         """Opens an app on this window's iPhone, in front."""

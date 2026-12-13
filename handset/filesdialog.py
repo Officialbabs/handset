@@ -59,7 +59,7 @@ class FilesDialog(Adw.Dialog):
         self.back.connect("clicked", lambda _b: self.open_folder(os.path.dirname(self.folder)))
         send = Gtk.Button(icon_name="document-send-symbolic", tooltip_text="Send files here from this computer")
         send.connect("clicked", self._choose_to_send)
-        searching = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Search (Ctrl+F)")
+        searching = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Search · Ctrl+F")
         header = Adw.HeaderBar()
         header.pack_start(self.back)
         header.pack_end(send)
@@ -130,7 +130,7 @@ class FilesDialog(Adw.Dialog):
             return GLib.SOURCE_REMOVE
         self.items = found if isinstance(found, list) else []
         if isinstance(found, str):
-            self._show(found, "Can't open it")
+            self._show(found, "Couldn't open the folder")
         else:
             self._show(self._narrowed(self.search.get_text().strip()))
         return GLib.SOURCE_REMOVE
@@ -183,12 +183,13 @@ class FilesDialog(Adw.Dialog):
                 self._show(found, where=True)
         return GLib.SOURCE_REMOVE
 
-    def _show(self, found, problem: str = "Nothing here", where: bool = False):
+    def _show(self, found, problem: str = "No files here", where: bool = False):
         """Things listed (with the folder each is in, for what a search found), or why not."""
         self.list.remove_all()
         if isinstance(found, str) or not found:
             searched = bool(self.search.get_text().strip())
-            self.problem.set_title(problem if isinstance(found, str) else ("Nothing found" if searched else problem))
+            text = self.search.get_text().strip()
+            self.problem.set_title(problem if isinstance(found, str) else (f"No files match “{text}”" if searched else problem))
             self.problem.set_description(found if isinstance(found, str) else "")
             self.stack.set_visible_child_name("problem")
             return
@@ -233,7 +234,7 @@ class FilesDialog(Adw.Dialog):
 
     def _fetched(self, got: str | None, name: str, open_it: bool):
         if not got:
-            self.say(f"{name} didn't come")
+            self.say(f"Couldn't get {name}")
         elif open_it:
             Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(got).get_uri(), None)
         else:
@@ -265,7 +266,7 @@ class FilesDialog(Adw.Dialog):
         threading.Thread(target=work, daemon=True).start()
 
     def _sent(self, folder: str, count: int, trouble: str | None):
-        self.say(f"{count} sent" if not trouble else f"{count} sent; the rest didn't go ({trouble})")
+        self.say(f"{count} sent" if not trouble else f"{count} sent. Couldn't send the rest: {trouble}")
         if folder == self.folder:
             self.open_folder(folder)
         return GLib.SOURCE_REMOVE

@@ -17,18 +17,19 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
+from . import look  # noqa: E402
 from .log import debug  # noqa: E402
 from .service import Phone, has_service, status_line, watch  # noqa: E402
 
 # Settings with a switch here: (key, title, subtitle). Each is on unless it says false.
 SWITCHES = (
     ("phone_notifications", "Notifications",
-     "The phones' notifications on this computer; clicking one opens its app"),
-    ("auto_pause", "One Thing Playing at a Time",
+     "The phones' notifications on this computer; selecting one opens its app"),
+    ("auto_pause", "One thing playing at a time",
      "A phone or this computer starting to play pauses the others"),
-    ("pop_out_apps", "Opened Apps in Windows of Their Own",
+    ("pop_out_apps", "Opened apps in windows of their own",
      "An Android app another app opens comes out into its own window"),
-    ("phone_files", "Phone Files in the File Manager",
+    ("phone_files", "Phone files in the file manager",
      "Each connected phone as a folder in Phones, in your home folder"),
 )
 
@@ -95,7 +96,7 @@ def checks() -> list[tuple[str, bool, str]]:
     except GLib.Error:
         pass
     found.append(("Bluetooth", bluez, "For an iPhone's notifications and sound" if bluez else
-                  "Turn Bluetooth on (BlueZ) for an iPhone's notifications and sound"))
+                  "Turn Bluetooth on for an iPhone's notifications and sound"))
     from . import airdrop, quickshare
 
     owly = airdrop.available()
@@ -107,18 +108,33 @@ def checks() -> list[tuple[str, bool, str]]:
     return found
 
 
-def phone_picture(phone: Phone, size: int) -> Gtk.Image:
+def phone_picture(phone: Phone, size: int, **props) -> Gtk.Image:
     """The phone's own icon (as its entry has: Android's robot, an iPhone's plain screen)."""
     from gi.repository import Gdk
 
     from .apps import phone_icon
 
     texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(phone_icon(phone.name, phone.platform, size * 2)))
-    return Gtk.Image(paintable=texture, pixel_size=size)
+    return Gtk.Image(paintable=texture, pixel_size=size, css_classes=["ada-picture"], **props)
+
+
+def action_row(title: str, icon: str | None, act, cue: str | None = None, destructive: bool = False) -> Adw.ActionRow:
+    """A row that does something when selected. One that acts at once has no glyph at its end and its
+    words in the accent (red when it destroys); one that opens a page ends in a chevron, one that
+    opens another app in the external-link mark (`cue`)."""
+    row = Adw.ActionRow(title=title, use_markup=False, activatable=True)
+    row.add_css_class("ada-act-bad" if destructive else "ada-act")
+    if icon:
+        row.add_prefix(Gtk.Image(icon_name=icon))
+    if cue:
+        row.add_suffix(Gtk.Image(icon_name=cue))
+        row.remove_css_class("ada-act")
+    row.connect("activated", lambda _r: act())
+    return row
 
 
 def ago(when: float | None) -> str:
-    """When it was, in a few words: "3 minutes ago", "yesterday at 18:02", "12 October at 09:15"."""
+    """When it was, in a few words: "3 min ago", "Yesterday, 18:02", "12 October at 09:15"."""
     if not when:
         return "Not yet"
     import time
@@ -127,16 +143,16 @@ def ago(when: float | None) -> str:
     if seconds < 90:
         return "Just now"
     if seconds < 3600:
-        return f"{round(seconds / 60)} minutes ago"
+        return f"{round(seconds / 60)} min ago"
     if seconds < 6 * 3600:
         hours = round(seconds / 3600)
         return f"{hours} hour{'s' if hours > 1 else ''} ago"
     moment = GLib.DateTime.new_from_unix_local(int(when))
     today = GLib.DateTime.new_now_local()
     if moment.get_day_of_year() == today.get_day_of_year() and moment.get_year() == today.get_year():
-        return moment.format("Today at %H:%M")
+        return moment.format("Today, %H:%M")
     if today.add_days(-1).get_day_of_year() == moment.get_day_of_year():
-        return moment.format("Yesterday at %H:%M")
+        return moment.format("Yesterday, %H:%M")
     return moment.format("%-d %B at %H:%M")
 
 
@@ -218,13 +234,6 @@ BLUETOOTH = {"connected": ("bluetooth-active-symbolic", "Connected over Bluetoot
              "paired": ("bluetooth-disconnected-symbolic", "Paired, not connected over Bluetooth now")}
 
 
-def label(text: str, *classes: str, **props) -> Gtk.Label:
-    widget = Gtk.Label(label=text, wrap=True, xalign=0, **props)
-    for name in classes:
-        widget.add_css_class(name)
-    return widget
-
-
 class PhonesWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Handset", default_width=520, default_height=700)
@@ -240,22 +249,21 @@ class PhonesWindow(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay(child=self.nav)
         self.set_content(self.toasts)
 
-        header = Adw.HeaderBar()
-        add = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="Add a Phone")
-        add.connect("clicked", lambda _b: self.add_phone())
-        header.pack_start(add)
-        page = Adw.PreferencesPage()
-        self.phones_group = Adw.PreferencesGroup(title="Phones")
-        page.add(self.phones_group)
-        self.waiting_group = Adw.PreferencesGroup(title="Plugged In, Not Ready Yet", visible=False)
-        page.add(self.waiting_group)
-        page.add(self._settings_group())
-        page.add(self._nearby_group())
-        self.computer = Adw.PreferencesGroup(title="This Computer")
-        page.add(self.computer)
-        view = Adw.ToolbarView(content=page)
-        view.add_top_bar(header)
-        self.nav.add(Adw.NavigationPage(title="Handset", tag="phones", child=view))
+        self.page = look.Page("Phones")
+        # The bar's one action; with no phones yet the list's own row offers it, so the bar has none.
+        self.add_button = Gtk.Button(icon_name="list-add-symbolic", tooltip_text="Add a phone", visible=False)
+        self.add_button.update_property([Gtk.AccessibleProperty.LABEL], ["Add a phone"])
+        self.add_button.connect("clicked", lambda _b: self.add_phone())
+        self.page.header.pack_end(self.add_button)
+        self.phones_group = Adw.PreferencesGroup()
+        self.page.body.append(self.phones_group)
+        self.waiting_group = Adw.PreferencesGroup(title="Plugged in, not ready yet", visible=False)
+        self.page.body.append(self.waiting_group)
+        self.page.body.append(self._settings_group())
+        self.page.body.append(self._nearby_group())
+        self.computer = Adw.PreferencesGroup(title="This computer")
+        self.page.body.append(self.computer)
+        self.nav.add(Adw.NavigationPage(title="Handset", tag="phones", child=self.page.view))
 
         self.bluetooth = BluetoothState(self._bluetooth_changed)
         self._fill_phones()
@@ -293,67 +301,42 @@ class PhonesWindow(Adw.ApplicationWindow):
     def _fill_phones(self):
         for row in self.rows:
             self.phones_group.remove(row)
-        self.rows = []
-        if not self.phones:
+        self.rows = [self._row(phone) for phone in self.phones]
+        if not self.rows:
             empty = Adw.ActionRow(title="No phones yet", use_markup=False,
-                                  subtitle="Add one with the + button")
-            empty.add_prefix(Gtk.Image(icon_name="phone-symbolic"))
+                                  subtitle="Add one to show it here, with its apps and files")
+            add = Gtk.Button(label="Add a phone…", valign=Gtk.Align.CENTER)
+            add.connect("clicked", lambda _b: self.add_phone())
+            empty.add_suffix(add)
             self.rows = [empty]
-        else:
-            cards = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=1,
-                                max_children_per_line=2, column_spacing=12, row_spacing=12,
-                                activate_on_single_click=True)
-            for phone in self.phones:
-                cards.append(self._card(phone))
-            cards.connect("child-activated", lambda _box, child: self.show_phone_page(child.phone_id))
-            self.rows = [cards]
         for row in self.rows:
             self.phones_group.add(row)
-
-    def _card(self, phone: Phone) -> Gtk.FlowBoxChild:
-        """One phone: its icon, name and how it's connected on top (a click opens its page), and
-        along the bottom whether Handset uses it and the button that shows it."""
+        self.add_button.set_visible(bool(self.phones))
         app = self.get_application()
-        connected = app.is_connected(phone.id)
-        top = Gtk.Box(spacing=12, margin_start=14, margin_end=10, margin_top=14, margin_bottom=12)
-        top.append(phone_picture(phone, 44))
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER, hexpand=True)
-        words.append(label(phone.name, "heading", ellipsize=3))
-        words.append(label(" · ".join(x for x in (phone.model if phone.model != phone.name else "",
-                                                  phone.problem or status_line(phone),
-                                                  battery_words(phone) if phone.online else "") if x),
-                           "dim-label", "caption", ellipsize=3))
-        top.append(words)
+        connected = sum(1 for phone in self.phones if app.is_connected(phone.id))
+        count = len(self.phones)
+        self.page.set_subtext(f"{count} phone{'s' if count != 1 else ''}, {connected} connected" if count else "")
+
+    def _row(self, phone: Phone) -> Adw.ActionRow:
+        """One phone: its icon, name and how it's connected (a click opens its page); while it's
+        connected, the button that shows it."""
+        app = self.get_application()
+        words = " · ".join(x for x in (phone.model if phone.model != phone.name else "",
+                                       phone.problem or status_line(phone),
+                                       battery_words(phone) if phone.online else "") if x)
+        row = Adw.ActionRow(title=phone.name, subtitle=words, use_markup=False, activatable=True)
+        row.add_prefix(phone_picture(phone, 40))
         state = self.bluetooth.state(phone)
         if state:
             icon, tip = BLUETOOTH[state]
-            mark = Gtk.Image(icon_name=icon, tooltip_text=tip)
-            if state != "connected":
-                mark.add_css_class("dim-label")
-            top.append(mark)
-        top.append(Gtk.Image(icon_name="go-next-symbolic", css_classes=["dim-label"]))
-
-        bottom = Gtk.Box(spacing=8, margin_start=14, margin_end=10, margin_top=10, margin_bottom=10)
-        switch = Gtk.Switch(valign=Gtk.Align.CENTER, active=connected)
-        switch.connect("notify::active", lambda button, _p, p=phone.id:
-                       app.is_connected(p) != button.get_active() and app.choose_phone(p, connected=button.get_active()))
-        bottom.append(switch)
-        state = label("Connected" if connected else "Disconnected", "caption", hexpand=True)
-        state.set_mnemonic_widget(switch)
-        bottom.append(state)
-        show = Gtk.Button(valign=Gtk.Align.CENTER, sensitive=connected, tooltip_text=f"Show {phone.name}",
-                          child=Adw.ButtonContent(icon_name="video-display-symbolic", label="Show"))
-        show.add_css_class("flat")
-        show.connect("clicked", lambda _b, p=phone.id: app.open_window(p))
-        bottom.append(show)
-
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card", "activatable"])
-        body.append(top)
-        body.append(Gtk.Separator())
-        body.append(bottom)
-        child = Gtk.FlowBoxChild(child=body, focusable=True)
-        child.phone_id = phone.id
-        return child
+            row.add_suffix(Gtk.Image(icon_name=icon, tooltip_text=tip))
+        if app.is_connected(phone.id):
+            show = Gtk.Button(valign=Gtk.Align.CENTER, label="Show", tooltip_text=f"Show {phone.name}")
+            show.connect("clicked", lambda _b, p=phone.id: app.open_window(p))
+            row.add_suffix(show)
+        row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+        row.connect("activated", lambda _r, p=phone.id: self.show_phone_page(p))
+        return row
 
     def _fill_waiting(self):
         """Phones plugged in that can't be used yet, and why (Handset's own finder only)."""
@@ -371,8 +354,7 @@ class PhonesWindow(Adw.ApplicationWindow):
             row = Adw.ActionRow(title=name, subtitle=why, use_markup=False)
             row.add_prefix(Gtk.Image(icon_name="phone-symbolic"))
             if kind == "ios" and phone:
-                button = Gtk.Button(label="Set Up…", valign=Gtk.Align.CENTER)
-                button.add_css_class("suggested-action")
+                button = Gtk.Button(label="Set up…", valign=Gtk.Align.CENTER)
                 button.connect("clicked", lambda _b, p=phone: self.add_phone("ios", p))
                 row.add_suffix(button)
             self.waiting_rows.append(row)
@@ -413,7 +395,7 @@ class PhonesWindow(Adw.ApplicationWindow):
             row.connect("notify::active", self._switched, key)
             group.add(row)
         if os.path.exists(autostart_path()):
-            row = Adw.SwitchRow(title="Start at Sign-In", active=starts_at_sign_in(),
+            row = Adw.SwitchRow(title="Start at sign-in", active=starts_at_sign_in(),
                                 subtitle="Phone apps among yours, notifications and media controls, "
                                          "without Handset's window open")
             row.connect("notify::active", self._sign_in_switched)
@@ -423,13 +405,13 @@ class PhonesWindow(Adw.ApplicationWindow):
     def _nearby_group(self) -> Adw.PreferencesGroup:
         """Files with anyone's phone nearby, by AirDrop and Quick Share (nearby.py, sendnearby.py):
         no setting up, and the other side accepts."""
-        group = Adw.PreferencesGroup(title="Nearby Phones",
+        group = Adw.PreferencesGroup(title="Nearby phones",
                                      description="AirDrop with iPhones and Quick Share with Android phones, "
                                                  "anyone's: each file is accepted on the other side")
         for title, subtitle, label, act in (
-                ("Send to a Nearby Phone", "Pick the files, then the phone", "Send…",
+                ("Send to a nearby phone", "Pick the files, then the phone", "Send…",
                  lambda _b: self.get_application().send_nearby([])),
-                ("Receive from Nearby Phones", "This computer shows up in their share sheet for ten minutes",
+                ("Receive from nearby phones", "This computer shows up in their share sheet for 10 minutes",
                  "Receive", self._receive)):
             row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
             button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
@@ -444,7 +426,7 @@ class PhonesWindow(Adw.ApplicationWindow):
 
         start_if_needed()
         ask_to_receive()
-        self.say("Visible to nearby phones for ten minutes")
+        self.say("Visible to nearby phones for 10 minutes")
 
     def _switched(self, row, _param, key: str):
         from .window import save_settings
@@ -478,12 +460,12 @@ class PhonePage(Adw.NavigationPage):
         super().__init__(title=phone.name, tag=f"phone-{phone.id}")
         self.window = window
         self.phone = phone
-        page = Adw.PreferencesPage()
+        self.page = look.Page(phone.name)
+        body = self.page.body
+        # The phone's own picture sits under its name and words, bare.
+        body.append(phone_picture(phone, 72, halign=Gtk.Align.START, margin_bottom=8))
 
         top = Adw.PreferencesGroup()
-        self.status = Adw.ActionRow(use_markup=False)
-        self.status.add_prefix(phone_picture(phone, 40))
-        top.add(self.status)
         app = window.get_application()
         self.connected = Adw.SwitchRow(title="Connected", active=app.is_connected(phone.id),
                                        subtitle="Handset uses this phone: its window, notifications, clipboard "
@@ -496,34 +478,30 @@ class PhonePage(Adw.NavigationPage):
         self.wifi_on.connect("notify::active", lambda row, _p: app.over_wifi(self.phone.id) != row.get_active()
                              and app.choose_phone(self.phone.id, wifi=row.get_active()))
         top.add(self.wifi_on)
-        page.add(top)
+        body.append(top)
 
         about = Adw.PreferencesGroup(title="About")
         self.about = {}
-        for key, title in (("battery", "Battery"), ("system", "System"), ("seen", "Last Connected"),
+        for key, title in (("battery", "Battery"), ("system", "System"), ("seen", "Last connected"),
                            ("bluetooth", "Bluetooth")):
-            row = Adw.ActionRow(title=title, use_markup=False)
-            value = Gtk.Label(css_classes=["dim-label"], ellipsize=3)
+            row = Adw.ActionRow(title=title, use_markup=False)  # a fact: its value in sub, no click
+            value = Gtk.Label(css_classes=["ada-value"], ellipsize=3, selectable=True)
             row.add_suffix(value)
             self.about[key] = value
             about.add(row)
-        page.add(about)
+        body.append(about)
 
         use = Adw.PreferencesGroup()
-        show = Adw.ButtonRow(title="Show the Phone", start_icon_name="video-display-symbolic")
-        show.connect("activated", lambda _r: window.get_application().open_window(self.phone.id))
-        use.add(show)
-        apps = Adw.ButtonRow(title="Apps…", start_icon_name="view-app-grid-symbolic")
-        apps.connect("activated", lambda _r: self._apps())
+        use.add(action_row("Show the phone", "video-display-symbolic", lambda: window.get_application().open_window(self.phone.id)))
+        apps = action_row("Apps", "view-app-grid-symbolic", self._apps, cue="go-next-symbolic")
         use.add(apps)
-        self.files = Adw.ButtonRow(title="Open in Files", start_icon_name="folder-symbolic")
-        self.files.connect("activated", lambda _r: self._open_files())
+        self.files = action_row("Open in Files", "folder-symbolic", self._open_files, cue="adw-external-link-symbolic")
         use.add(self.files)
-        page.add(use)
+        body.append(use)
 
-        here = Adw.PreferencesGroup(title="On This Computer")
+        here = Adw.PreferencesGroup(title="On this computer")
         sound = window.get_application().sound
-        self.sound = Adw.SwitchRow(title="Play Sound Here", active=bool(sound and sound.is_on(phone.id)),
+        self.sound = Adw.SwitchRow(title="Play sound here", active=bool(sound and sound.is_on(phone.id)),
                                    subtitle="The phone's sound on this computer while a window shows it"
                                    + (", its calls too" if phone.platform == "ios" else ""))
         self.sound.connect("notify::active", self._sound_switched)
@@ -535,7 +513,7 @@ class PhonePage(Adw.NavigationPage):
             button.connect("clicked", lambda _b: self._pair_bluetooth())
             pair.add_suffix(button)
             here.add(pair)
-        page.add(here)
+        body.append(here)
 
         # Turning adb to Wi-Fi by the cable: Handset's own phones; on a desktop with a phone
         # service, an Android phone the service has no Wi-Fi for (it looked for it on wlan0 alone,
@@ -544,33 +522,25 @@ class PhonePage(Adw.NavigationPage):
 
         if phone.platform == "android" and (window.own or (not phone.wifi and phone.problem != CABLE_ONLY)):
             wifi = Adw.PreferencesGroup()
-            self.wifi = Adw.ButtonRow(title="Use Over Wi-Fi Too", start_icon_name="network-wireless-symbolic")
-            self.wifi.connect("activated", lambda _r: self._wifi())
+            self.wifi = action_row("Use over Wi-Fi too", "network-wireless-symbolic", self._wifi)
             wifi.add(self.wifi)
-            page.add(wifi)
+            body.append(wifi)
         else:
             self.wifi = None
         if window.own:
+            # What removes or resets comes last, in a group of its own, in red words.
             setup = Adw.PreferencesGroup()
             if phone.platform == "ios":
-                again = Adw.ButtonRow(title="Set Up Again…")
-                again.connect("activated", lambda _r: window.add_phone("ios", self.phone))
-                setup.add(again)
-            forget = Adw.ButtonRow(title="Forget This Phone")
-            forget.add_css_class("destructive-action")
-            forget.connect("activated", lambda _r: self._forget())
-            setup.add(forget)
-            page.add(setup)
+                setup.add(action_row("Set up again…", None, lambda: window.add_phone("ios", self.phone)))
+            setup.add(action_row("Forget this phone", None, self._forget, destructive=True))
+            body.append(setup)
 
-        view = Adw.ToolbarView(content=page)
-        view.add_top_bar(Adw.HeaderBar())
-        self.set_child(view)
+        self.set_child(self.page.view)
         self.update(phone)
 
     def update(self, phone: Phone | None):
         if phone is None:
-            self.status.set_title("Forgotten")
-            self.status.set_subtitle("")
+            self.page.set_subtext("Forgotten")
             return
         self.phone = phone
         if self.wifi is not None:
@@ -585,9 +555,9 @@ class PhonePage(Adw.NavigationPage):
         self.about["bluetooth"].set_label({"connected": "Connected", "paired": "Not connected"}.get(
             bluetooth, "Not paired with this computer"))
         self.set_title(phone.name)
-        self.status.set_title(phone.name)
-        self.status.set_subtitle(" · ".join(x for x in (phone.model if phone.model != phone.name else "",
-                                                        phone.problem or status_line(phone)) if x))
+        self.page.set_title(phone.name)
+        self.page.set_subtext(" · ".join(x for x in (phone.model if phone.model != phone.name else "",
+                                                     phone.problem or status_line(phone)) if x))
 
     def _wifi(self):
         """adb turned to Wi-Fi by its cable, and the address remembered (it lasts until the phone
@@ -601,7 +571,7 @@ class PhonePage(Adw.NavigationPage):
 
         def work():
             serial = android.find_serial(phone.id)
-            done = wifi_by_cable(serial) if serial else f"{phone.name} isn't connected."
+            done = wifi_by_cable(serial) if serial else f"Couldn't use {phone.name} over Wi-Fi: it isn't connected"
             GLib.idle_add(finished, done)
 
         def finished(done):
@@ -621,7 +591,7 @@ class PhonePage(Adw.NavigationPage):
 
         folder = mounted_folder(self.phone.name)
         if not folder:
-            self.window.say(f"{self.phone.name}'s folder isn't there: connect it (and Phone Files in Settings)")
+            self.window.say(f"Couldn't open {self.phone.name}'s folder: connect it, and turn on Phone files in Settings")
             return
         Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(folder).get_uri(), None)
 
@@ -641,7 +611,7 @@ class PhonePage(Adw.NavigationPage):
 
         start_if_needed()
         ask_to_pair_iphone()
-        self.window.say("On the iPhone: Settings › Bluetooth, then pick this computer")
+        self.window.say("On the iPhone: Settings › Bluetooth, then choose this computer")
 
     def _forget(self):
         dialog = Adw.AlertDialog(heading=f"Forget {self.phone.name}?",
@@ -650,6 +620,8 @@ class PhonePage(Adw.NavigationPage):
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("forget", "Forget")
         dialog.set_response_appearance("forget", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
         dialog.connect("response", self._forget_answered)
         dialog.present(self.window)
 

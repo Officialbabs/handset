@@ -15,19 +15,20 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from . import look  # noqa: E402
 from .service import Phone, watch  # noqa: E402
 
 ANDROID_STEPS = (
-    ("Turn On Developer Options", "On the phone: Settings › About phone, then tap Build number seven times"),
-    ("Turn On USB Debugging", "Settings › System › Developer options › USB debugging"),
-    ("Plug It In and Tap Allow", "Tick Always allow from this computer, so it isn't asked again"),
+    ("Turn on developer options", "On the phone: Settings › About phone, then tap Build number seven times"),
+    ("Turn on USB debugging", "Settings › System › Developer options › USB debugging"),
+    ("Plug it in and tap Allow", "Tick Always allow from this computer, so it isn't asked again"),
 )
 # The iPhone's steps: (key, title, what to do).
 IPHONE_STEPS = (
-    ("plug", "Plug It In", "By its cable, and unlock it"),
-    ("trust", "Trust This Computer", "Tap Trust on the iPhone, then enter its passcode"),
-    ("developer-mode", "Developer Mode", "Lets this computer show the iPhone's screen and work it"),
-    ("ddi", "Developer Disk Image", "Apple's screen and touch services, signed by Apple for this iPhone"),
+    ("plug", "Plug it in", "By its cable, and unlock it"),
+    ("trust", "Trust this computer", "Tap Trust on the iPhone, then enter its passcode"),
+    ("developer-mode", "Developer mode", "Lets this computer show the iPhone's screen and work it"),
+    ("ddi", "Developer disk image", "Apple's screen and touch services, signed by Apple for this iPhone"),
     ("wifi", "Wi-Fi", "Optional: so it works without the cable, on the same Wi-Fi as this computer"),
 )
 
@@ -45,7 +46,7 @@ def step_icon(state: str) -> Gtk.Widget:
 
 class AddPhoneDialog(Adw.Dialog):
     def __init__(self, window, kind: str | None = None, phone: Phone | None = None):
-        super().__init__(title="Add a Phone", content_width=460, content_height=640)
+        super().__init__(title="Add a phone", content_width=460, content_height=640)
         self.window = window
         self.phones: list[Phone] = []
         self.before: set[str] | None = None  # the phones online when it opened: a new one is the one added
@@ -66,20 +67,18 @@ class AddPhoneDialog(Adw.Dialog):
         self.iphone.stop()
 
     def _choose(self) -> Adw.NavigationPage:
-        page = Adw.PreferencesPage()
-        group = Adw.PreferencesGroup(title="Which Phone?")
+        page = look.Page("Add a phone", "Which phone are you adding?")
+        group = Adw.PreferencesGroup()
         for title, subtitle, target in (
-                ("Android Phone", "By cable, or over Wi-Fi with Wireless debugging", self.android),
+                ("Android phone", "By cable, or over Wi-Fi with Wireless debugging", self.android),
                 ("iPhone", "By cable, iOS 17 or later; then over Wi-Fi too, if you like", self.iphone)):
             row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
             row.add_prefix(Gtk.Image(icon_name="phone-symbolic"))
             row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
             row.connect("activated", lambda _r, t=target: self.nav.push(t))
             group.add(row)
-        page.add(group)
-        view = Adw.ToolbarView(content=page)
-        view.add_top_bar(Adw.HeaderBar())
-        return Adw.NavigationPage(title="Add a Phone", tag="choose", child=view)
+        page.body.append(group)
+        return Adw.NavigationPage(title="Add a phone", tag="choose", child=page.view)
 
     def _phones_changed(self, phones: list[Phone]):
         self.phones = phones
@@ -98,22 +97,17 @@ class AddPhoneDialog(Adw.Dialog):
         self.close()
 
 
-def toolbar(content: Gtk.Widget) -> Adw.ToolbarView:
-    view = Adw.ToolbarView(content=content)
-    view.add_top_bar(Adw.HeaderBar())
-    return view
-
-
 class AndroidPage(Adw.NavigationPage):
     def __init__(self, dialog: AddPhoneDialog):
-        super().__init__(title="Android Phone", tag="android")
+        super().__init__(title="Android phone", tag="android")
         from .pairing import AndroidWifi
 
         self.dialog = dialog
         self.done: Phone | None = None
-        page = Adw.PreferencesPage()
+        page = look.Page("Android phone", "By cable, or over Wi-Fi")
+        self.page = page
 
-        cable = Adw.PreferencesGroup(title="By Cable")
+        cable = Adw.PreferencesGroup(title="By cable")
         for number, (title, subtitle) in enumerate(ANDROID_STEPS, 1):
             row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
             row.add_prefix(Gtk.Label(label=str(number), width_chars=2, css_classes=["dim-label", "numeric"]))
@@ -121,32 +115,31 @@ class AndroidPage(Adw.NavigationPage):
         self.status = Adw.ActionRow(title="Waiting for the phone…", use_markup=False)
         self.status_icon = step_icon("running")
         self.status.add_prefix(self.status_icon)
-        self.show_button = Gtk.Button(label="Show", valign=Gtk.Align.CENTER, visible=False)
-        self.show_button.add_css_class("suggested-action")
+        self.show_button = Gtk.Button(label="Show", visible=False)
         self.show_button.connect("clicked", lambda _b: self.done and self.dialog.show(self.done))
-        self.status.add_suffix(self.show_button)
         cable.add(self.status)
-        page.add(cable)
+        page.body.append(cable)
 
         wifi = Adw.PreferencesGroup(
-            title="Or Over Wi-Fi",
+            title="Or over Wi-Fi",
             description="Android 11 or later, on the same Wi-Fi as this computer. On the phone: Developer "
                         "options › Wireless debugging › Pair device with pairing code. Handset finds the "
                         "phone on the network; if it doesn't, type the IP address and port shown with the code.")
-        self.code = Adw.EntryRow(title="Pairing Code", input_purpose=Gtk.InputPurpose.DIGITS, use_markup=False)
+        self.code = Adw.EntryRow(title="Pairing code", input_purpose=Gtk.InputPurpose.DIGITS, use_markup=False)
         self.code.connect("entry-activated", lambda _e: self._pair())
         wifi.add(self.code)
-        self.address = Adw.EntryRow(title="IP Address and Port", use_markup=False)
+        self.address = Adw.EntryRow(title="IP address and port", use_markup=False)
         self.address.connect("entry-activated", lambda _e: self._pair())
         wifi.add(self.address)
-        self.pair_button = Adw.ButtonRow(title="Pair")
-        self.pair_button.add_css_class("suggested-action")
-        self.pair_button.connect("activated", lambda _r: self._pair())
-        wifi.add(self.pair_button)
         self.wifi_status = Adw.ActionRow(use_markup=False, visible=False)
         wifi.add(self.wifi_status)
-        page.add(wifi)
-        self.set_child(toolbar(page))
+        page.body.append(wifi)
+        # The actions sit at the foot, the primary last: Pair, then Show once the phone is ready.
+        self.pair_button = Gtk.Button(label="Pair")
+        self.pair_button.add_css_class("suggested-action")
+        self.pair_button.connect("clicked", lambda _b: self._pair())
+        page.foot(self.pair_button, self.show_button)
+        self.set_child(page.view)
 
         self.wifi = AndroidWifi(self._wifi_step, self._wifi_done)
         self.connect("shown", lambda _p: self._look())
@@ -169,6 +162,8 @@ class AndroidPage(Adw.NavigationPage):
             self.status.set_title(f"{phone.name} is ready")
             self._icon("done")
             self.show_button.set_visible(True)
+            self.show_button.add_css_class("suggested-action")  # the one primary now
+            self.pair_button.remove_css_class("suggested-action")
         elif waiting:
             self.status.set_title(waiting[0])
             self._icon("waiting")
@@ -210,25 +205,23 @@ class IPhonePage(Adw.NavigationPage):
         self.icons: dict[str, Gtk.Widget] = {}
         self.running = None  # pairing.IPhoneStep
         self.started = False
-        page = Adw.PreferencesPage()
-        group = Adw.PreferencesGroup(description="Keep the iPhone unlocked and near while it's set up.")
+        page = look.Page("iPhone", "Keep it unlocked and near while it's set up.")
+        group = Adw.PreferencesGroup()
         for key, title, subtitle in IPHONE_STEPS:
             row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
             self.rows[key] = row
             self.icons[key] = step_icon("")
             row.add_prefix(self.icons[key])
             group.add(row)
-        self.wifi_button = Gtk.Button(label="Set Up", valign=Gtk.Align.CENTER, sensitive=False)
+        self.wifi_button = Gtk.Button(label="Set up", valign=Gtk.Align.CENTER, sensitive=False)
         self.wifi_button.connect("clicked", lambda _b: self._run("wifi"))
         self.rows["wifi"].add_suffix(self.wifi_button)
-        page.add(group)
-        finish = Adw.PreferencesGroup()
-        self.show_row = Adw.ButtonRow(title="Show the iPhone", sensitive=False)
+        page.body.append(group)
+        self.show_row = Gtk.Button(label="Show the iPhone", sensitive=False)
         self.show_row.add_css_class("suggested-action")
-        self.show_row.connect("activated", lambda _r: self.phone and self.dialog.show(self.phone))
-        finish.add(self.show_row)
-        page.add(finish)
-        self.set_child(toolbar(page))
+        self.show_row.connect("clicked", lambda _b: self.phone and self.dialog.show(self.phone))
+        page.foot(self.show_row)  # at the foot, the primary last
+        self.set_child(page.view)
 
     def stop(self):
         if self.running:
@@ -264,7 +257,7 @@ class IPhonePage(Adw.NavigationPage):
 
         helper = helper_binary()
         if not helper or not self.phone:
-            self._set(step, "problem", "Handset's iPhone helper isn't built: run ./install.sh in its folder")
+            self._set(step, "problem", "Couldn't set up: Handset's iPhone helper isn't built. Run ./install.sh in its folder")
             return
         extra = []
         if step == "ddi":
@@ -310,19 +303,21 @@ class IPhonePage(Adw.NavigationPage):
         from .pairing import DDI_SIZE_MB
 
         dialog = Adw.AlertDialog(
-            heading="Download the Developer Disk Image?",
+            heading="Download the developer disk image?",
             body=f"The iPhone's screen and touches need Apple's developer disk image ({DDI_SIZE_MB} MB), the "
                  "one Xcode uses. Handset fetches it once from GitHub (a public copy of Xcode's), checks it, "
                  "and keeps it; Apple's server then signs it for this iPhone.")
-        dialog.add_response("cancel", "Not Now")
+        dialog.add_response("cancel", "Not now")
         dialog.add_response("download", "Download")
         dialog.set_response_appearance("download", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
         dialog.connect("response", self._download_answered)
         dialog.present(self.dialog)
 
     def _download_answered(self, _dialog, response: str):
         if response != "download":
-            self._set("ddi", "problem", "Not downloaded: the screen and touches need it")
+            self._set("ddi", "problem", "Couldn't get the image: the screen and touches need it")
             return
         from .pairing import fetch_ddi
 

@@ -83,6 +83,9 @@ class App(Adw.Application):
             watch.stop()
 
     def _started(self, _app):
+        from . import look
+
+        look.load()  # one stylesheet for every window
         from .appsync import start_if_needed
         from .clipboard import ClipboardSync
         from .scope import move_to_own_scope

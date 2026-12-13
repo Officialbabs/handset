@@ -14,11 +14,11 @@ from collections.abc import Callable
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import nearby
+from . import look, nearby
 from .log import debug
 
 LOOK_S = 1800  # how long the window looks for phones (and holds the AirDrop radio) at most
-HINT = ("iPhones show up with AirDrop set to Everyone for 10 Minutes, and Android phones with Quick "
+HINT = ("iPhones show up with AirDrop set to Everyone for 10 minutes, and Android phones with Quick "
         "Share's visibility set to Everyone. Their screens need to be on.")
 
 
@@ -55,7 +55,7 @@ class DeviceRow(Adw.ActionRow):
         self.spinner = Adw.Spinner(visible=False)
         self.progress = Gtk.ProgressBar(visible=False, valign=Gtk.Align.CENTER, width_request=72)
         self.result = Gtk.Image(visible=False)
-        self.cancel = Gtk.Button(icon_name="process-stop-symbolic", tooltip_text="Stop Sending",
+        self.cancel = Gtk.Button(icon_name="process-stop-symbolic", tooltip_text="Stop sending",
                                  valign=Gtk.Align.CENTER, visible=False)
         self.cancel.add_css_class("flat")
         for widget in (self.code, self.spinner, self.progress, self.result, self.cancel):
@@ -85,7 +85,7 @@ class DeviceRow(Adw.ActionRow):
 
 class SendWindow(Adw.ApplicationWindow):
     def __init__(self, app, paths: list[str]):
-        super().__init__(application=app, title="Send to Nearby Phone", default_width=460, default_height=560)
+        super().__init__(application=app, title="Send to a nearby phone", default_width=460, default_height=560)
         self.paths: list[str] = []
         self.name = nearby.computer_name()
         self.rows: dict[tuple[str, str], DeviceRow] = {}
@@ -93,26 +93,23 @@ class SendWindow(Adw.ApplicationWindow):
         self.troubles: dict[str, str] = {}
         self.airdrop_sends = 0
 
-        header = Adw.HeaderBar()
-        page = Adw.PreferencesPage()
+        self.page = look.Page("Send to a nearby phone", "Pick the files, then the phone")
         files = Adw.PreferencesGroup()
         self.files_row = Adw.ActionRow(use_markup=False)
         self.files_row.add_prefix(Gtk.Image(icon_name="document-send-symbolic"))
-        choose = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
-        choose.connect("clicked", lambda _b: self.choose())
-        self.files_row.add_suffix(choose)
+        self.choose_button = Gtk.Button(label="Choose files…", valign=Gtk.Align.CENTER)
+        self.choose_button.connect("clicked", lambda _b: self.choose())
+        self.files_row.add_suffix(self.choose_button)
         files.add(self.files_row)
-        page.add(files)
-        self.devices = Adw.PreferencesGroup(title="Nearby Phones", description=HINT)
-        self.looking = Adw.ActionRow(title="Looking for nearby phones…", use_markup=False)
+        self.page.body.append(files)
+        self.devices = Adw.PreferencesGroup(title="Nearby phones", description=HINT)
+        self.looking = Adw.ActionRow(title="Looking for phones…", use_markup=False)
         self.looking_spinner = Adw.Spinner()
         self.looking.add_prefix(self.looking_spinner)
         self.devices.add(self.looking)
-        page.add(self.devices)
-        self.toasts = Adw.ToastOverlay(child=page)
-        view = Adw.ToolbarView(content=self.toasts)
-        view.add_top_bar(header)
-        self.set_content(view)
+        self.page.body.append(self.devices)
+        self.toasts = Adw.ToastOverlay(child=self.page.view)
+        self.set_content(self.toasts)
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect("drop", self._dropped)
@@ -128,18 +125,18 @@ class SendWindow(Adw.ApplicationWindow):
         folders = [path for path in paths if os.path.isdir(path)]
         paths = [path for path in paths if os.path.isfile(path)]
         if folders:
-            self.say("Folders can't be sent: only files")
+            self.say("Couldn't send folders: only files")
         self.paths = paths
         if paths:
             what, size = files_words(paths)
             self.files_row.set_title(what)
             self.files_row.set_subtitle(size)
         else:
-            self.files_row.set_title("No files chosen")
+            self.files_row.set_title("No files yet")
             self.files_row.set_subtitle("Choose files, or drop them here")
 
     def choose(self):
-        dialog = Gtk.FileDialog(title="Send to Nearby Phone", accept_label="Choose")
+        dialog = Gtk.FileDialog(title="Send to a nearby phone", accept_label="Choose")
         dialog.open_multiple(self, None, self._chosen)
 
     def _chosen(self, dialog, result):
@@ -173,7 +170,7 @@ class SendWindow(Adw.ApplicationWindow):
             else:
                 self.finders["airdrop"] = finder
         else:
-            self.troubles["airdrop"] = "Sending to iPhones needs Owly (github.com/t4t5/owly)"
+            self.troubles["airdrop"] = "Couldn't look for iPhones: AirDrop needs Owly (github.com/t4t5/owly)"
         try:
             from . import quickshare
 
@@ -196,7 +193,7 @@ class SendWindow(Adw.ApplicationWindow):
         lines = [f"{ways[way]}: {why}" for way, why in self.troubles.items()]
         self.devices.set_description(HINT + ("\n\n" + "\n".join(lines) if lines else ""))
         if not self.finders:
-            self.looking.set_title("Can't look for nearby phones")
+            self.looking.set_title("Couldn't look for phones")
             self.looking_spinner.set_visible(False)
 
     def _found(self, way: str, found, kind: str):
@@ -261,7 +258,7 @@ class SendWindow(Adw.ApplicationWindow):
         elif kind == "progress":
             sent, total = value
             fraction = sent / total if total else 1.0
-            row.show("progress", f"Sending, {round(fraction * 100)} %", fraction)
+            row.show("progress", f"Sending… {round(fraction * 100)}%", fraction)
         else:
             row.sending = None
             if row.way == "airdrop":
@@ -274,7 +271,7 @@ class SendWindow(Adw.ApplicationWindow):
                 row.show("not", "Declined")
             else:
                 why = str(value or "it didn't go")
-                row.show("not", "Stopped" if why == "cancelled" else f"Not sent: {why}")
+                row.show("not", "Stopped" if why == "cancelled" else f"Couldn't send: {why}")
         return False
 
     def _closing(self, _window):
