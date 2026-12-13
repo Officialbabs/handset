@@ -122,7 +122,8 @@ distro_name() { (. "$OS_RELEASE" 2>/dev/null && echo "${PRETTY_NAME:-$ID}") || e
 # PipeWire's for a phone's camera as a webcam);
 # adb (with its udev rules, for phones by cable), usbmuxd (iPhones by cable), Avahi (phones
 # over Wi-Fi), fuse3 (the phones' folders), wl-clipboard and pactl (the clipboard, the sound),
-# BlueZ (an iPhone's notifications and music), psmisc (fuser), git and curl. Rust (rust_packages)
+# BlueZ (an iPhone's notifications and music), Python's cryptography (Quick Share), psmisc (fuser),
+# git and curl. Rust (rust_packages)
 # only when the iPhone helper is built here.
 packages() {
     case "$1" in
@@ -130,21 +131,21 @@ packages() {
               gir1.2-graphene-1.0 gir1.2-gdkpixbuf-2.0 gir1.2-rsvg-2.0 gir1.2-gstreamer-1.0
               gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
               gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pipewire adb android-udev-rules|android-sdk-platform-tools-common
-              usbmuxd avahi-daemon fuse3 wl-clipboard pulseaudio-utils bluez psmisc git curl" ;;
+              usbmuxd avahi-daemon fuse3 wl-clipboard pulseaudio-utils bluez python3-cryptography psmisc git curl" ;;
         dnf) echo "python3 python3-gobject python3-cairo gtk4 libadwaita graphene gdk-pixbuf2 librsvg2
               gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free
               gstreamer1-plugin-openh264 gstreamer1-plugin-libav pipewire-gstreamer android-tools usbmuxd avahi fuse3
-              wl-clipboard pulseaudio-utils bluez psmisc git curl" ;;
+              wl-clipboard pulseaudio-utils bluez python3-cryptography psmisc git curl" ;;
         pacman) echo "python python-gobject python-cairo gtk4 libadwaita graphene gdk-pixbuf2 librsvg
               gstreamer gst-plugins-base-libs gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugin-va
               gst-libav gst-plugin-pipewire android-tools android-udev usbmuxd avahi fuse3 wl-clipboard libpulse bluez
-              psmisc git curl" ;;
+              python-cryptography psmisc git curl" ;;
         zypper) echo "python3 python3-gobject python3-gobject-Gdk python3-gobject-cairo python3-pycairo
               typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 typelib-1_0-Graphene-1_0 typelib-1_0-GdkPixbuf-2_0
               typelib-1_0-Rsvg-2_0 typelib-1_0-Gst-1_0 typelib-1_0-GstVideo-1_0 typelib-1_0-GstAllocators-1_0
               gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugins-bad gstreamer-plugins-libav
               android-tools android-udev-rules usbmuxd avahi fuse3 wl-clipboard
-              pipewire-pulseaudio|pulseaudio-daemon pulseaudio-utils bluez psmisc git curl" ;;
+              pipewire-pulseaudio|pulseaudio-daemon pulseaudio-utils bluez python3-cryptography psmisc git curl" ;;
     esac
 }
 

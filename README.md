@@ -339,6 +339,30 @@ To turn notifications off, use the Notifications switch in Phones and Settings, 
     encrypted link adb copies it, so nothing travels in the clear that adb would have
     encrypted. An iPhone's big files are copied on two AFC connections at once, each taking half.
 
+## Files from nearby phones
+
+**Receive from Nearby Phones** (in Handset's launcher menu) or `handset --receive` lists this
+computer in nearby phones' share sheets for ten minutes, under its name (its pretty host name, or
+"Name’s Laptop"). The phones don't need to be connected to Handset.
+
+- **iPhone, by AirDrop,** through [Owly](https://github.com/t4t5/owly), installed separately. Owly
+  lends the Wi-Fi card to AWDL, Apple's direct link between devices, alongside the normal Wi-Fi
+  connection on cards that support it (`owly doctor` says whether yours does). On the iPhone, set
+  AirDrop to Everyone for 10 Minutes.
+- **Android, by Quick Share,** over the same Wi-Fi network. On the phone, set Quick Share's
+  visibility to Everyone.
+- **Each offer is a notification** with Accept and Decline. Answer an AirDrop offer within about
+  13 seconds, because the iPhone gives up at 15. Unanswered offers are declined.
+- **Files go to Downloads,** without overwriting anything already there. A notification says
+  when they've arrived, with Open and Show in Folder.
+- **With a firewall,** let phones in: Quick Share on TCP port 48143 from the local network, and
+  AirDrop on TCP port 8771 on Owly's `awdl0`. With ufw, for example:
+
+  ```sh
+  sudo ufw allow from 192.168.0.0/16 to any port 48143 proto tcp
+  sudo ufw allow in on awdl0 to any port 8771 proto tcp
+  ```
+
 ## Phone audio on the computer
 
 **Play Sound Here** (in a phone window's menu) plays the phone's audio on the computer

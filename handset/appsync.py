@@ -119,6 +119,16 @@ def ask_to_pair_iphone():
     GLib.file_set_contents(pair_request_path(), b"")
 
 
+def receive_request_path() -> str:
+    return os.path.join(os.path.dirname(lock_path()), "handset-receive")
+
+
+def ask_to_receive():
+    """`handset --receive`: the running sync makes the computer visible to nearby phones, in
+    AirDrop and Quick Share, for ten minutes (nearby.py)."""
+    GLib.file_set_contents(receive_request_path(), b"")
+
+
 def notification_state_path() -> str:
     config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(config, "handset", "notifications.json")
@@ -188,6 +198,7 @@ class AppSync:
         self.lock = threading.Lock()  # entries are written by one at a time
         self.memory = None  # the system's memory monitor
         self.memory_warned: dict[int, float] = {}  # a warning's level → when it was last answered
+        self.nearby = None  # this computer in nearby phones' AirDrop and Quick Share (nearby.Nearby)
 
     def stop(self):
         """Its readers on the phones stopped (adb's would go on without it), its players gone."""
@@ -213,6 +224,8 @@ class AppSync:
             self.reconnect.stop()
         if self.memory:
             self.memory.disconnect_by_func(self._memory_low)
+        if self.nearby:
+            self.nearby.hide()
 
     def start(self):
         self.watch.start()
@@ -229,11 +242,33 @@ class AppSync:
         folder = Gio.File.new_for_path(os.path.dirname(settings_file()))
         self.settings_monitor = folder.monitor_directory(Gio.FileMonitorFlags.NONE, None)
         self.settings_monitor.connect("changed", self._settings_changed)
+        # `handset --receive` asks here: visible to nearby phones for a while.
+        folder = Gio.File.new_for_path(os.path.dirname(receive_request_path()))
+        self.receive_monitor = folder.monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        self.receive_monitor.connect("changed", self._receive_asked)
+        if os.path.exists(receive_request_path()):  # asked before this sync was there to hear it
+            GLib.idle_add(self._receive)
         try:
             self.memory = Gio.MemoryMonitor.dup_default()
             self.memory.connect("low-memory-warning", self._memory_low)
         except (AttributeError, GLib.Error):  # a GLib without one
             self.memory = None
+
+    def _receive_asked(self, _monitor, file, _other, event):
+        if file.get_path() == receive_request_path() and event == Gio.FileMonitorEvent.CREATED:
+            self._receive()
+
+    def _receive(self):
+        try:
+            os.unlink(receive_request_path())
+        except OSError:
+            pass
+        from .nearby import Nearby
+
+        if self.nearby is None:
+            self.nearby = Nearby()
+        self.nearby.show()
+        return False
 
     def _memory_low(self, _monitor, level):
         """Memory is short, the system's memory monitor says. All the sync holds that it can make

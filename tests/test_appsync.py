@@ -204,6 +204,31 @@ class SyncTest(unittest.TestCase):
         held.close()
         self.assertFalse(appsync.running())
 
+    def test_asked_to_receive_from_nearby_phones(self):
+        """`handset --receive`: a file by the lock, which the running sync hears, and one asked
+        before the sync was there to hear it."""
+        from unittest import mock
+
+        shown = []
+
+        class Nearby:
+            def show(self):
+                shown.append(1)
+
+            def hide(self):
+                pass
+
+        with mock.patch("handset.nearby.Nearby", Nearby):
+            appsync.ask_to_receive()  # before the sync
+            sync = appsync.AppSync()
+            sync.start()
+            spin(lambda: len(shown) == 1)
+            self.assertFalse(os.path.exists(appsync.receive_request_path()))
+            appsync.ask_to_receive()
+            spin(lambda: len(shown) == 2)
+            sync.watch.stop()
+            sync.stop()
+
 
 class MemoryTest(unittest.TestCase):
     """The system's memory monitor's warnings: at medium or worse the phones' file indexes leave

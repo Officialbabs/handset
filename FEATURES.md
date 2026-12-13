@@ -47,6 +47,7 @@ iOS, and standard Bluetooth profiles.
 | Drag-and-drop file transfer | To the phone's Download folder | To Photos and to the Files app |
 | Phone storage as a desktop folder | Shared storage | Media folders and apps that share their files |
 | Phone files in desktop search | Yes | Yes |
+| Receiving from the phone's share sheet | Quick Share, on the same Wi-Fi | AirDrop, through Owly |
 | Phone audio on the computer | Media, video and games (Android 11+) | All audio, plus phone calls (Bluetooth A2DP/HFP) |
 | The phone's camera as a webcam | Back or front camera (Android 12+) | No |
 | Desktop media controls | Title, artist, cover, position, seeking | Title, artist and album, with the cover from Apple's music catalogue |
@@ -447,6 +448,28 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
   over wireless debugging's encrypted link, or if the stream can't start, adb copies it. An
   iPhone's big files go on two connections at once (about 18 MB/s against 10 each way).
 
+### Receiving from nearby phones
+
+- **On request, for ten minutes:** **Receive from Nearby Phones** in Handset's launcher menu, or
+  `handset --receive`. A notification says how long the computer stays visible, with Stop to end it
+  early. The background service does the receiving, so no window needs to be open.
+- **The computer's name** is its pretty host name if one is set, otherwise "Name’s Laptop" (or
+  Computer), from the account's full name.
+- **iPhone (AirDrop):** through Owly, which handles AWDL and AirDrop's own protocol. Handset runs
+  `owly radio up` and `owly receive` and answers Owly's questions from its notification. The radio
+  is always given back when the time is up, when stopped, or if Handset ends.
+- **Android (Quick Share):** Handset's own receiver, announced over mDNS on the local network, with
+  a Bluetooth advertisement that prompts nearby phones to look for it.
+- **Asking:** each offer shows who is sending what and how big it is, with Accept and Decline. For
+  Quick Share it also shows the code the phone displays. Offers not answered in time are declined:
+  about 13 seconds for AirDrop, a minute for Quick Share.
+- **Firewall:** Quick Share listens on TCP port 48143 (another port if that one is taken), and
+  Owly's AirDrop receiver on TCP 8771 on `awdl0`. A firewall that drops incoming connections
+  needs both let in from local addresses, or phones see the computer but can't send.
+- **Saving:** to Downloads, under a free name ("photo (1).jpg" beside "photo.jpg"); nothing is
+  overwritten. A notification then offers Open and Show in Folder. Links and text are shown in the
+  notification and never opened by themselves.
+
 ---
 
 ## 10. Audio and calls
@@ -622,6 +645,7 @@ Settings are stored in `~/.config/handset/settings.json`.
 | `handset --sync` | Run the background service: phone apps, notifications, media and file search |
 | `handset --pair-iphone` | Make the computer discoverable to pair an iPhone for notifications and audio |
 | `handset --webcam ID [--front]` | Offer an Android phone's camera as a webcam until stopped |
+| `handset --receive` | List the computer in nearby phones' AirDrop and Quick Share for ten minutes |
 | `handset --forget-apps` | Remove every phone app from the launcher |
 
 ---
@@ -667,6 +691,9 @@ Settings are stored in `~/.config/handset/settings.json`.
   - **Album covers (iPhone):** artist and album names are sent to Apple's public music catalogue
     search, with no account.
 - **Names only in search.** Desktop search indexes file and folder names, never file contents.
+- **Receiving from nearby phones** happens only on request, for ten minutes. Quick Share stays on
+  the local network and AirDrop on the direct Wi-Fi link between the iPhone and the computer;
+  neither goes through a cloud service.
 - **The installer's downloads,** each only when needed:
   - the distribution's packages, from its own repositories (and RPM Fusion's or Packman's video
     codecs on Fedora or openSUSE, only if accepted)
@@ -698,7 +725,9 @@ Settings are stored in `~/.config/handset/settings.json`.
 | BlueZ and PipeWire | iPhone notifications, media information and audio |
 | GStreamer's PipeWire plugin | A phone's camera as a webcam |
 | fusermount3 (fuse3) | Phone folders in `~/Phones` |
-| Avahi | Finding Android phones for Wi-Fi pairing |
+| Avahi | Finding Android phones for Wi-Fi pairing; Quick Share |
+| python3-cryptography | Quick Share |
+| [Owly](https://github.com/t4t5/owly) 0.5 (installed separately) | AirDrop |
 | wl-clipboard, pactl | The clipboard, and lowering the phones' sound |
 
 ### Phone
@@ -729,7 +758,7 @@ Handset is developed and validated on the following configuration:
 | Android | Android 17 |
 | iOS | iOS 27 |
 
-**Automated tests:** 263 tests across 26 test files run against a simulated Android device, a
+**Automated tests:** 432 tests across 33 test files run against a simulated Android device, a
 simulated iPhone helper and a simulated phone service, with no hardware required:
 
 ```sh
@@ -737,7 +766,9 @@ python3 -m unittest discover -s tests -t .
 ```
 
 iPhone notifications over Bluetooth and Play Sound Here on iPhone have been verified end to end on
-this configuration. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
+this configuration. So has receiving from nearby phones: a photo by AirDrop from an iPhone 12
+(Owly 0.5.0, Realtek RTL8852BE Wi-Fi in shared mode) and a 64 MB file by Quick Share from a
+Pixel 7, at about 20 MB/s over Wi-Fi, each accepted from the notification. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
 graphics hardware haven't been tested yet.
 
 ---
@@ -762,6 +793,11 @@ graphics hardware haven't been tested yet.
   Mode. Some Android banking apps refuse to run while developer options are on.
 - **Files sent to an iPhone** other than photos and videos need an app on it that shares its files:
   VLC for audio, and LocalSend or Chrome for everything else.
+- **AirDrop** needs Owly and a Wi-Fi card it supports. In Owly's shared mode the Wi-Fi network
+  must be on channel 6, 44 or 149, and the iPhone must be set to Everyone for 10 Minutes.
+- **Quick Share** reaches only phones on the same Wi-Fi network whose visibility is set to
+  Everyone, because a computer that isn't signed in to Google can't be one of the phone's
+  contacts.
 
 ---
 

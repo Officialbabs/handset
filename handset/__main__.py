@@ -14,6 +14,8 @@ per phone: two phones, two windows, side by side.
                           notifications (Settings › Bluetooth on the iPhone)
   handset --webcam ID [--front]
                           an Android phone's camera as this computer's webcam, until stopped
+  handset --receive       this computer in nearby phones' AirDrop and Quick Share for ten
+                          minutes: what they send is asked about, then saved to Downloads
 
 While Handset runs it keeps a file, $XDG_RUNTIME_DIR/handset.on, so others can show whether
 it's on (a switch in the desktop's Control Center, say) without asking it.
@@ -343,6 +345,12 @@ def main(argv=None) -> int:
         start_if_needed()
         ask_to_pair_iphone()
         print("Open Settings › Bluetooth on the iPhone and pick this computer from Other Devices.")
+        return 0
+    if "--receive" in argv[1:]:
+        from .appsync import ask_to_receive, start_if_needed
+
+        start_if_needed()
+        ask_to_receive()
         return 0
     if argv[1:2] == ["--webcam"]:
         from .webcam import main as webcam
