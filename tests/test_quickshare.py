@@ -1,7 +1,9 @@
-"""Quick Share's receiver (quickshare.py): its protobuf, its names on the network, and whole
-transfers from a stand-in Android phone over loopback (Phone below: the sending side of the
-protocol, as NearDrop and rquickshare describe it). Nothing is announced on the real network or
-over Bluetooth: the receivers here have no announcers, or a recording one."""
+"""Quick Share (quickshare.py): its protobuf, its names on the network, whole transfers from a
+stand-in Android phone over loopback (Phone below: the sending side of the protocol, as NearDrop
+and rquickshare describe it, written apart from the module's own sender), this computer's sender
+to its own receiver, and the finder on a stand-in Avahi. Nothing is announced on the real network
+or over Bluetooth: the receivers here have no announcers, or a recording one, and the finders a
+stand-in bus and no Bluetooth."""
 
 import base64
 import hashlib
@@ -15,6 +17,7 @@ import time
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ec
+from gi.repository import GLib
 
 from handset import quickshare as qs
 from handset.quickshare import EMPTY, Fields, message
@@ -184,14 +187,17 @@ class Recorder:
         self.withdrawn += 1
 
 
-class Transfers(unittest.TestCase):
+class Loopback(unittest.TestCase):
+    """A receiver on loopback that announces nothing, answering as `answer` says."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.folder = os.path.join(self.tmp.name, "Downloads")
         self.offers: queue.Queue = queue.Queue()
         self.done: queue.Queue = queue.Queue()
         self.answer: str | None = "accept"
-        self.saved = {name: getattr(qs, name) for name in ("ANSWER_S", "SILENT_S", "LINGER_S")}
+        self.saved = {name: getattr(qs, name) for name in ("ANSWER_S", "SILENT_S", "LINGER_S", "ASKING_S",
+                                                           "PROGRESS_S")}
         qs.LINGER_S = 0.2
         self.receiver = self.make()
         self.assertIsNone(self.receiver.start())
@@ -216,11 +222,6 @@ class Transfers(unittest.TestCase):
         return qs.Receiver("Sam’s Laptop", self.folder, offered, lambda *done: self.done.put(done),
                            announcers=kwargs.pop("announcers", []), address="127.0.0.1", **kwargs)
 
-    def phone(self, **kwargs) -> Phone:
-        phone = Phone(self.receiver.port, **kwargs)
-        self.phones.append(phone)
-        return phone
-
     def finished(self):
         return self.done.get(timeout=WAIT_S)
 
@@ -232,6 +233,13 @@ class Transfers(unittest.TestCase):
         while self.receiver.transfer is not None and time.monotonic() < end:
             time.sleep(0.02)
         return self.receiver.transfer is None
+
+
+class Transfers(Loopback):
+    def phone(self, **kwargs) -> Phone:
+        phone = Phone(self.receiver.port, **kwargs)
+        self.phones.append(phone)
+        return phone
 
     # -- whole transfers
 
@@ -419,6 +427,262 @@ class Transfers(unittest.TestCase):
         receiver.stop()  # nothing to stop
 
 
+class Sending(Loopback):
+    """This computer's sender to its own receiver, over loopback."""
+
+    def setUp(self):
+        super().setUp()
+        self.source = os.path.join(self.tmp.name, "To send")
+        os.makedirs(self.source)
+        self.events: queue.Queue = queue.Queue()
+        self.found = qs.Found("AB12", "Sam’s Laptop", "laptop", "127.0.0.1", self.receiver.port)
+
+    def file(self, name: str, data: bytes) -> str:
+        path = os.path.join(self.source, name)
+        with open(path, "wb") as file:
+            file.write(data)
+        return path
+
+    def sender(self, paths: list[str], found: qs.Found | None = None, on_event=None) -> qs.Send:
+        return qs.Send(found or self.found, paths, "Alex’s Laptop",
+                       on_event or (lambda kind, value: self.events.put((kind, value))))
+
+    def outcome(self) -> list[tuple]:
+        """The events, up to the last one."""
+        seen = []
+        while not seen or seen[-1][0] not in ("done", "declined", "failed"):
+            seen.append(self.events.get(timeout=WAIT_S))
+        return seen
+
+    def test_files_arrive_whole_under_their_names(self):
+        with open(os.path.join(self.folder, "photo.jpg"), "wb") as file:
+            file.write(b"already here")
+        photo, notes = os.urandom(2 * qs.CHUNK_BYTES + 1000), b"plain words\n" * 100
+        paths = [self.file("photo.jpg", photo), self.file("notes.txt", notes), self.file("empty", b"")]
+        self.sender(paths).start()
+        seen = self.outcome()
+        offer = self.offers.get_nowait()
+        self.assertEqual(offer.sender, "Alex’s Laptop")
+        self.assertEqual(offer.files, [("photo.jpg", len(photo), "image/jpeg"), ("notes.txt", len(notes), "text/plain"),
+                                       ("empty", 0, "application/octet-stream")])
+        self.assertEqual(seen[:2], [("connecting", None), ("asking", offer.pin)])  # the same code on both sides
+        self.assertRegex(offer.pin, r"^\d{4}$")
+        total = len(photo) + len(notes)
+        progress = [value for kind, value in seen if kind == "progress"]
+        self.assertEqual((progress[0], progress[-1]), ((0, total), (total, total)))
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(seen[-1], ("done", None))
+        _offer, saved, why = self.finished()
+        self.assertIsNone(why)
+        self.assertEqual([os.path.basename(path) for path in saved], ["photo (2).jpg", "notes.txt", "empty"])
+        for path, data in zip(saved, (photo, notes, b"")):
+            with open(path, "rb") as file:
+                self.assertEqual(file.read(), data)
+        self.assertEqual(self.listing(), ["empty", "notes.txt", "photo (2).jpg", "photo.jpg"])
+
+    def test_declined(self):
+        self.answer = "decline"
+        self.sender([self.file("photo.jpg", b"x" * 10)]).start()
+        self.assertEqual([kind for kind, _value in self.outcome()], ["connecting", "asking", "declined"])
+        _offer, paths, why = self.finished()
+        self.assertEqual((paths, why), (None, "declined"))
+        self.assertEqual(self.listing(), [])
+
+    def test_cancelled_midway_leaves_nothing(self):
+        qs.PROGRESS_S = 0
+        data = os.urandom(4 * qs.CHUNK_BYTES)
+
+        def on_event(kind, value):
+            self.events.put((kind, value))
+            if kind == "progress" and value[0] >= qs.CHUNK_BYTES:
+                send.cancel()
+
+        send = self.sender([self.file("video.mp4", data), self.file("b.jpg", b"x")], on_event=on_event)
+        send.start()
+        seen = self.outcome()
+        self.assertEqual(seen[-1], ("failed", "cancelled"))
+        self.assertLess([value for kind, value in seen if kind == "progress"][-1][0], len(data))
+        _offer, paths, why = self.finished()
+        self.assertEqual((paths, why), (None, "the phone cancelled"))
+        self.assertEqual(self.listing(), [])  # no part files
+        send.cancel()  # over already: changes nothing
+        self.assertTrue(self.events.empty())
+
+    def test_cancelled_while_asking(self):
+        self.answer = None
+
+        def on_event(kind, value):
+            self.events.put((kind, value))
+            if kind == "asking":
+                send.cancel()
+
+        send = self.sender([self.file("photo.jpg", b"x")], on_event=on_event)
+        send.start()
+        self.assertEqual(self.outcome()[-1], ("failed", "cancelled"))
+        _offer, paths, why = self.finished()
+        self.assertEqual((paths, why), (None, "the phone cancelled"))
+
+    def test_not_answered_in_time(self):
+        qs.ASKING_S = 0.5
+        self.answer = None
+        self.sender([self.file("photo.jpg", b"x")]).start()
+        self.assertEqual(self.outcome()[-1], ("failed", "not answered in time"))
+        offer = self.offers.get(timeout=WAIT_S)
+        _offer, paths, why = self.finished()
+        self.assertEqual((paths, why), (None, "the phone cancelled"))  # told, not left waiting
+        offer.accept()  # too late: changes nothing
+
+    def test_only_files_and_up_front(self):
+        photo = self.file("photo.jpg", b"x")
+        for paths, why in (([photo, self.source], "folders can't be sent (To send)"),
+                           ([os.path.join(self.source, "gone.jpg")], "can't read gone.jpg (No such file or directory)"),
+                           ([], "nothing to send")):
+            self.sender(paths).start()
+            self.assertEqual(self.outcome(), [("failed", why)])
+        self.assertTrue(self.idle())
+        self.assertTrue(self.offers.empty())
+
+    def test_nobody_there(self):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        gone = qs.Found("ZZ99", "Pixel", "phone", "127.0.0.1", sock.getsockname()[1])
+        sock.close()
+        self.sender([self.file("photo.jpg", b"x")], found=gone).start()
+        self.assertEqual(self.outcome(), [("connecting", None), ("failed", "the phone stopped receiving")])
+
+
+class FakeBus:
+    """The system bus, with Avahi on it as a stand-in: what's asked is kept, and its signals and
+    resolutions come when a test says."""
+
+    BROWSER = "/Client1/ServiceBrowser1"
+
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.handler = None
+        self.asked: list[tuple[str, tuple | None]] = []
+        self.waiting: list[tuple] = []  # resolutions not answered yet
+        self.unsubscribed = 0
+
+    def signal_subscribe(self, _sender, _interface, _member, _path, _arg0, _flags, handler):
+        self.handler = handler
+        return 7
+
+    def signal_unsubscribe(self, _number):
+        self.unsubscribed += 1
+
+    def call_sync(self, _name, _path, _interface, method, params, *_rest):
+        self.asked.append((method, params.unpack()))
+        if self.fail:
+            raise GLib.Error("The name org.freedesktop.Avahi was not provided by any .service files")
+        return GLib.Variant("(o)", (self.BROWSER,))
+
+    def call(self, _name, _path, _interface, method, params, _type, _flags, _timeout, _cancel, callback, token):
+        self.asked.append((method, params.unpack() if params else None))
+        if callback:
+            self.waiting.append((callback, token, params.unpack()))
+
+    @staticmethod
+    def call_finish(result):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def resolving(self) -> list[tuple]:
+        return [arguments for method, arguments in self.asked if method == "ResolveService"]
+
+    def item(self, change: str, service: str, protocol: int = qs.IPV4, interface: int = 2):
+        self.handler(self, ":1.5", self.BROWSER, qs.AVAHI_BROWSER, change,
+                     GLib.Variant("(iisssu)", (interface, protocol, service, qs.SERVICE_TYPE, "local", 0)))
+
+    def resolve(self, address: str, txt: list[bytes], port: int = 41234):
+        callback, token, (interface, protocol, service, kind, domain, wanted, _flags) = self.waiting.pop(0)
+        callback(self, GLib.Variant("(iissssisqaayu)", (interface, protocol, service, kind, domain, "Android.local",
+                                                       wanted, address, port, txt, 0)), token)
+
+    def fail_resolve(self):
+        callback, token, _arguments = self.waiting.pop(0)
+        callback(self, GLib.Error("Timeout reached"), token)
+
+
+def txt(info: bytes) -> list[bytes]:
+    return [b"f=2447", b"n=" + qs.url64(info).encode(), b"IPv4=192.168.1.9"]
+
+
+PIXEL = txt(bytes([1 << 1]) + bytes(16) + b"\x07Pixel 9")
+
+
+class Finding(unittest.TestCase):
+    def setUp(self):
+        self.found: list[qs.Found] = []
+        self.lost: list[str] = []
+        self.bus = FakeBus()
+        self.finder = qs.Finder(self.found.append, self.lost.append, own_id=b"MINE", trigger=False)
+        self.finder.bus = self.bus
+        self.assertIsNone(self.finder.start())
+
+    def tearDown(self):
+        self.finder.stop()
+
+    def test_browsing(self):
+        self.assertEqual(self.bus.asked, [("ServiceBrowserNew", (-1, -1, "_FC9F5ED42C8A._tcp", "local", 0))])
+        self.assertIsNone(self.finder.start())  # browsing already
+        self.assertEqual(len(self.bus.asked), 1)
+
+    def test_a_phone_on_ipv4_and_ipv6_is_one(self):
+        pixel = qs.instance_name(b"PX01")
+        self.bus.item("ItemNew", pixel, qs.IPV6)
+        self.bus.item("ItemNew", pixel, qs.IPV4)
+        self.assertEqual([arguments[5] for arguments in self.bus.resolving()], [qs.IPV6, qs.IPV4])
+        self.bus.resolve("fe80::1", PIXEL)
+        self.assertEqual(self.found, [qs.Found("PX01", "Pixel 9", "phone", "fe80::1%2", 41234)])
+        self.bus.resolve("192.168.1.9", PIXEL)
+        self.assertEqual(len(self.found), 2)
+        self.assertIs(self.found[1], self.found[0])  # the same one, updated
+        self.assertEqual(self.found[0].host, "192.168.1.9")
+        self.bus.item("ItemRemove", pixel, qs.IPV4)
+        self.assertEqual((self.found[-1].host, self.lost), ("fe80::1%2", []))
+        self.bus.item("ItemRemove", pixel, qs.IPV6)
+        self.assertEqual(self.lost, ["PX01"])
+
+    def test_what_isnt_listed(self):
+        receiver = qs.Receiver("Sam’s Laptop", tempfile.gettempdir(), print, print, announcers=[],
+                               address="127.0.0.1")
+        self.assertIsNone(receiver.start())
+        try:
+            for service in (qs.instance_name(b"MINE"), qs.instance_name(receiver.endpoint_id), "Living room TV"):
+                self.bus.item("ItemNew", service)
+        finally:
+            receiver.stop()
+        self.assertEqual(self.bus.resolving(), [])
+        for record in ([b"n=abc"], [b"f=2447"], txt(bytes(16))):
+            self.bus.item("ItemNew", qs.instance_name(b"TV01"))
+            self.bus.resolve("192.168.1.20", record)
+        self.bus.item("ItemNew", qs.instance_name(b"GONE"))
+        self.bus.fail_resolve()
+        self.assertEqual((self.found, self.lost), ([], []))
+
+    def test_stopping(self):
+        self.bus.item("ItemNew", qs.instance_name(b"PX01"))
+        self.finder.stop()
+        self.finder.stop()
+        self.assertEqual(self.bus.unsubscribed, 1)
+        self.assertEqual([method for method, _arguments in self.bus.asked].count("Free"), 1)
+        self.bus.resolve("192.168.1.9", PIXEL)  # too late
+        self.assertEqual(self.found, [])
+        self.assertIsNone(self.finder.start())  # and again
+        self.bus.item("ItemNew", qs.instance_name(b"PX01"))
+        self.bus.resolve("192.168.1.9", PIXEL)
+        self.assertEqual([found.id for found in self.found], ["PX01"])
+
+    def test_no_avahi(self):
+        finder = qs.Finder(print, print, trigger=False)
+        finder.bus = bus = FakeBus(fail=True)
+        self.assertEqual(finder.start(), "Avahi isn't answering, so phones on the network can't be found")
+        self.assertEqual(bus.unsubscribed, 1)
+        finder.stop()
+
+
 class Protobuf(unittest.TestCase):
     def test_encoding(self):
         # protobuf's own examples (protobuf.dev, "Encoding")
@@ -489,6 +753,36 @@ class Names(unittest.TestCase):
         data = qs.advertisement_property("ServiceData").unpack()
         self.assertEqual({uuid: bytes(value) for uuid, value in data.items()},
                          {"0000fe2c-0000-1000-8000-00805f9b34fb": qs.TRIGGER_DATA})
+
+    def test_found_names(self):
+        self.assertEqual(qs.endpoint_of("I1NJNjD8n14AAA"), "SI60")
+        self.assertEqual(qs.endpoint_of(qs.instance_name(b"ab12")), "ab12")
+        for name in ("Living room TV", "", "I1NJNjD8n14", qs.url64(b"\x24SI60\xfc\x9f\x5e\0\0"),
+                     qs.url64(b"\x23SI60\xfc\x9f\x5f\0\0"), qs.url64(b"\x23S\xffI6\xfc\x9f\x5e\0\0")):
+            self.assertIsNone(qs.endpoint_of(name), name)
+        self.assertEqual(qs.device_of(txt(qs.endpoint_info("Sam’s Laptop"))), ("Sam’s Laptop", "laptop"))
+        no_name = bytes([1 << 1]) + bytes(16)  # 17 bytes, as some phones send (rquickshare #431)
+        self.assertEqual(qs.device_of(txt(no_name)), ("Android phone", "phone"))
+        hidden = bytes([2 << 1 | 1 << 4]) + bytes(16) + b"\x03Tab"
+        self.assertEqual(qs.device_of(txt(hidden)), ("Android tablet", "tablet"))
+        self.assertEqual(qs.device_of(txt(bytes([5 << 1]) + bytes(16) + b"\x02TV")), ("TV", "device"))
+        for record in ([b"n=abc"], [b"n=a"], txt(bytes(16)), [b"f=2447"], []):
+            self.assertIsNone(qs.device_of(record), record)
+
+    def test_file_types(self):
+        self.assertEqual(qs.file_type("image/jpeg", "a.jpg"), qs.IMAGE)
+        self.assertEqual(qs.file_type("video/mp4", "a.mp4"), qs.VIDEO)
+        self.assertEqual(qs.file_type("audio/ogg", "a.ogg"), qs.AUDIO)
+        self.assertEqual(qs.file_type(qs.APK, "a.apk"), qs.ANDROID_APP)
+        self.assertEqual(qs.file_type("application/octet-stream", "B.APK"), qs.ANDROID_APP)
+        self.assertEqual(qs.file_type("application/pdf", "a.pdf"), 0)
+        self.assertEqual(qs.shown_name("/home/sam/Photos/"), "Photos")
+        self.assertEqual(qs.shown_name(os.fsdecode(b"/tmp/caf\xe9.txt")), "caf\ufffd.txt")
+
+    def test_the_finders_bluetooth_advertisement_is_its_own(self):
+        finder = qs.Finder(print, print)
+        self.assertNotEqual(finder.trigger.path, qs.BluetoothTrigger().path)
+        finder.stop()  # never started: nothing to end
 
     def test_sender_names(self):
         def info(name: bytes, bits: int = 1 << 1) -> bytes:
@@ -581,6 +875,19 @@ class Keys(unittest.TestCase):
             computer.open(sealed[:-1] + bytes([sealed[-1] ^ 1]))  # signed wrong
         with self.assertRaises(qs.ProtocolError):
             qs.Channel(theirs).open(phone.seal(b"four"))  # out of turn
+
+    def test_client_and_server_agree(self):
+        client, server = qs.Ukey2Client(), qs.Ukey2Server()
+        server_init = server.answer(client.client_init)
+        mine = client.finish(server_init)
+        theirs = server.finish(client.client_finish)
+        self.assertEqual(mine.auth, theirs.auth)
+        self.assertEqual(qs.Channel(theirs).open(qs.Channel(mine).seal(b"hello")), b"hello")
+        self.assertEqual(qs.Channel(mine).open(qs.Channel(theirs).seal(b"hi")), b"hi")
+        with self.assertRaises(qs.ProtocolError):
+            client.finish(qs.alert(qs.BAD_VERSION, "UKEY2 version 2"))
+        with self.assertRaises(qs.ProtocolError):
+            qs.Ukey2Server().finish(qs.Ukey2Client().client_finish)  # committed to nothing
 
     def test_refusals(self):
         def init(**change) -> bytes:

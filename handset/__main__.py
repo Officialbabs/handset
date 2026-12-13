@@ -16,6 +16,9 @@ per phone: two phones, two windows, side by side.
                           an Android phone's camera as this computer's webcam, until stopped
   handset --receive       this computer in nearby phones' AirDrop and Quick Share for ten
                           minutes: what they send is asked about, then saved to Downloads
+  handset --send [FILE...]
+                          files to a nearby phone, anyone's: AirDrop to iPhones, Quick Share
+                          to Android phones (its person accepts on the phone)
 
 While Handset runs it keeps a file, $XDG_RUNTIME_DIR/handset.on, so others can show whether
 it's on (a switch in the desktop's Control Center, say) without asking it.
@@ -279,7 +282,12 @@ class App(Adw.Application):
 
     def do_command_line(self, command_line):
         try:
-            return self._command_line(command_line.get_arguments()[1:])
+            args = command_line.get_arguments()[1:]
+            if "--send" in args:  # the files as the command line named them, from its folder
+                named = args[args.index("--send") + 1:]
+                self.send_nearby([command_line.create_file_for_arg(arg).get_path() for arg in named])
+                return 0
+            return self._command_line(args)
         finally:
             # A traceback a signal handler printed meanwhile (a window being made, say) keeps its
             # frames, this call's among them, and so the command line: the process that sent it
@@ -309,6 +317,12 @@ class App(Adw.Application):
             return 0
         self.activate()
         return 0
+
+    def send_nearby(self, paths: list[str]):
+        """Files to a nearby phone (sendnearby.py): a window of its own; none named, it asks."""
+        from .sendnearby import open_window
+
+        open_window(self, [path for path in paths if path])
 
     def turn_off(self):
         """Every window closes, and Handset quits. With none open (it had stopped without saying

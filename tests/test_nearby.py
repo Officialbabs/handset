@@ -25,8 +25,8 @@ class RustStringTest(unittest.TestCase):
         self.assertIsNone(airdrop.rust_string('"never ends'))
 
 
-class AirDropTest(unittest.TestCase):
-    """airdrop.AirDrop running the stand-in owly: radio, receiver, questions and answers."""
+class OwlyCase(unittest.TestCase):
+    """The stand-in owly first on the PATH, its state in a folder of the test's own."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -44,12 +44,16 @@ class AirDropTest(unittest.TestCase):
         self.offers, self.done, self.down = [], [], []
         self.event = threading.Event()
         self.answer_s = airdrop.ANSWER_S
+        self.awdl = False  # Owly's link up, for a radio someone else holds
+        self.awdl_up = airdrop.awdl_up
+        airdrop.awdl_up = lambda: self.awdl
 
     def tearDown(self):
         airdrop.ANSWER_S = self.answer_s
+        airdrop.awdl_up = self.awdl_up
         if getattr(self, "drop", None):
             self.drop.stop()
-            self.drop._reap()
+            ended(self.drop.radio.process, self.drop.receiver)
         for key, value in self.saved.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -87,6 +91,11 @@ class AirDropTest(unittest.TestCase):
             self.event.wait(0.1)
             self.event.clear()
         self.assertTrue(what(), "never happened")
+
+
+
+class AirDropTest(OwlyCase):
+    """airdrop.AirDrop running the stand-in owly: radio, receiver, questions and answers."""
 
     def answers(self):
         try:
@@ -155,14 +164,112 @@ class AirDropTest(unittest.TestCase):
         self.drop.stop()
         self.wait_for(lambda: self.down)
         self.assertEqual(self.down, [None])
-        self.drop._reap()
-        self.assertIsNotNone(self.drop.radio.poll())
-        self.assertIsNotNone(self.drop.receiver.poll())
+        ended(self.drop.radio.process, self.drop.receiver)
+
+    def test_a_radio_someone_else_holds_is_borrowed(self):
+        with open(os.path.join(self.tmp.name, "radio_busy"), "w") as file:
+            file.write("the radio is in use: lease 7")
+        self.awdl = True
+        self.offering({"sender": "Jane’s iPhone", "files": [["a.jpg", 10, "public.jpeg"]]})
+        self.start(on_offer=lambda offer: offer.accept())
+        self.wait_for(lambda: self.done)
+        self.assertTrue(self.drop.radio.borrowed)
+        self.assertEqual(self.done[0][1], [os.path.join(self.folder, "a.jpg")])
+        self.awdl = False  # its holder gave it back
+        self.wait_for(lambda: self.down)
+        self.assertEqual(self.down, ["the radio went down"])
+        ended(self.drop.receiver)
 
     def test_without_owly(self):
         os.environ["PATH"] = "/nonexistent"
         drop = airdrop.AirDrop("x", self.folder, print, print, print)
         self.assertIn("Owly", drop.start(10))
+
+
+class AirDropSendTest(OwlyCase):
+    """Sending: the receivers `owly browse` finds, and `owly send` to one."""
+
+    def receivers(self, *found):
+        with open(os.path.join(self.tmp.name, "receivers.json"), "w") as file:
+            json.dump(list(found), file)
+
+    def sent(self):
+        try:
+            return json.load(open(os.path.join(self.tmp.name, "sent.json")))
+        except OSError:
+            return {}
+
+    def test_receivers_found_and_lost(self):
+        browse_s = airdrop.BROWSE_S
+        airdrop.BROWSE_S = 0.3
+        self.addCleanup(setattr, airdrop, "BROWSE_S", browse_s)
+        self.receivers({"id": "334daac4e2d7", "name": "Jane’s iPhone"}, {"id": "1a2b3c4d5e6f", "name": 'Sam "S" iPad'})
+        found, lost = [], []
+        finder = airdrop.Finder("Sam’s Laptop", found.append, lost.append)
+        self.addCleanup(lambda: (finder.stop(), ended(finder.radio.process, finder.browser)))
+        self.assertIsNone(finder.start(60))
+        self.wait_for(lambda: len(found) == 2)
+        self.assertEqual([(f.id, f.name) for f in found],
+                         [("334daac4e2d7", "Jane’s iPhone"), ("1a2b3c4d5e6f", 'Sam "S" iPad')])
+        self.receivers({"id": "334daac4e2d7", "name": "Jane’s iPhone"})
+        self.wait_for(lambda: lost == ["1a2b3c4d5e6f"], seconds=5)
+        self.assertEqual(len(found), 2)  # each found once
+
+    def sending(self, answer):
+        self.receivers({"id": "334daac4e2d7", "name": "Jane’s iPhone", "answer": answer})
+        path = os.path.join(self.tmp.name, "photo one.jpg")
+        with open(path, "wb") as file:
+            file.write(b"x" * 1000)
+        events = []
+        send = airdrop.Send(airdrop.Found("334daac4e2d7", "Jane’s iPhone"), [path], "Sam’s Laptop",
+                            lambda kind, value: (events.append((kind, value)), self.event.set()))
+        send.start()
+        return send, events
+
+    def test_sent_and_accepted(self):
+        _send, events = self.sending("accept")
+        self.wait_for(lambda: events and events[-1][0] in ("done", "failed", "declined"))
+        self.assertEqual([kind for kind, _ in events][:2], ["connecting", "asking"])
+        self.assertIn(("progress", (1000, 1000)), events)
+        self.assertEqual(events[-1], ("done", None))
+        self.assertEqual(self.sent(), {"334daac4e2d7": ["photo one.jpg"]})
+
+    def test_declined_and_failed(self):
+        _send, events = self.sending("decline")
+        self.wait_for(lambda: events and events[-1][0] in ("done", "failed", "declined"))
+        self.assertEqual(events[-1], ("declined", None))
+        _send, events = self.sending("fail")
+        self.wait_for(lambda: events and events[-1][0] in ("done", "failed", "declined"))
+        self.assertEqual(events[-1], ("failed", "the connection closed"))
+
+    def test_cancelled_while_asking(self):
+        send, events = self.sending("slow")
+        self.wait_for(lambda: ("asking", None) in events)
+        send.cancel()
+        self.wait_for(lambda: events[-1][0] == "failed")
+        self.assertEqual(events[-1], ("failed", "cancelled"))
+        self.assertEqual([kind for kind, _ in events].count("failed"), 1)
+
+    def test_nobody_there(self):
+        self.receivers()
+        events = []
+        send = airdrop.Send(airdrop.Found("gone", "Gone"), [os.path.abspath(__file__)], "x",
+                            lambda kind, value: (events.append((kind, value)), self.event.set()))
+        send.start()
+        self.wait_for(lambda: events and events[-1][0] == "failed")
+        self.assertIn("no AWDL peer answered", events[-1][1])
+
+    def test_a_folder_isnt_sent(self):
+        events = []
+        airdrop.Send(airdrop.Found("x", "x"), [self.tmp.name], "x", lambda k, v: events.append((k, v)))._send()
+        self.assertEqual(events[0][0], "failed")
+
+
+def ended(*processes, seconds=10):
+    """Owly's commands (the stand-in's) ended."""
+    for process in processes:
+        if process:
+            process.wait(timeout=seconds)
 
 
 class FakeNotifier:

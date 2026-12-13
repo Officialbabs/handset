@@ -330,8 +330,10 @@ def _quickshare(nearby: Nearby):
         return str(error)
     problem = None
     for port in (QUICKSHARE_PORT, 0):
+        # Announced on the network only: phones look there when they share. The Bluetooth trigger
+        # is for waking phones to receive, and would tell people nearby that something is sharing.
         receiver = quickshare.Receiver(nearby.name, nearby.folder, lambda offer: nearby.offered("quickshare", offer),
-                                       nearby.done, port=port)
+                                       nearby.done, port=port, announcers=[quickshare.Avahi()])
         problem = receiver.start()
         if problem is None:
             return receiver

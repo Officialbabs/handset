@@ -99,6 +99,97 @@ class Offer:
             self._answer(yes)
 
 
+def run(command: list[str], stdin: bool = False) -> subprocess.Popen:
+    """One of Owly's commands, what it prints and what it tells its person in one stream, in the
+    order it said them: the files saved (printed) come before the next request (told)."""
+    # Ended with Handset: SIGINT, which has Owly give the radio back.
+    if shutil.which("setpriv"):
+        command = ["setpriv", "--pdeathsig", "INT", "--"] + command
+    return subprocess.Popen(command, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def end(process: subprocess.Popen | None):
+    """A command asked to end, as Ctrl-C would (the radio given back), and waited for, off the
+    caller's thread; killed if it hasn't ended in 10 s."""
+    if not process or process.poll() is not None:
+        return
+    try:
+        process.send_signal(signal.SIGINT)
+    except OSError:
+        return
+
+    def reap():
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    threading.Thread(target=reap, name="handset-owly-end", daemon=True).start()
+
+
+def awdl_up() -> bool:
+    """Whether Owly's link (awdl0) is up now: the radio held by someone."""
+    try:
+        with open("/sys/class/net/awdl0/flags") as file:
+            return bool(int(file.read().strip(), 16) & 1)
+    except (OSError, ValueError):
+        return False
+
+
+class Radio:
+    """Owly's radio, for a while. Its service lends it to one holder at a time, so when another
+    part of Handset holds it already (receiving, while a send window is open, or the other way
+    round), it's borrowed: used while it lasts. on_up() once it can be used, on_down(why or None)
+    once it's gone (None: its time was up, or stopped); both from its own thread."""
+
+    def __init__(self, on_up: Callable[[], None], on_down: Callable[[str | None], None]):
+        self.on_up, self.on_down = on_up, on_down
+        self.process: subprocess.Popen | None = None
+        self.stopping = False
+        self.borrowed = False
+
+    def start(self, seconds: int) -> str | None:
+        if not available():
+            return "Owly isn't installed (github.com/t4t5/owly)"
+        try:
+            self.process = run(["owly", "radio", "up", "--for", str(int(seconds))])
+        except OSError as error:
+            return str(error)
+        threading.Thread(target=self._said, name="handset-airdrop-radio", daemon=True).start()
+        return None
+
+    def stop(self):
+        self.stopping = True
+        end(self.process)
+
+    def _said(self):
+        process, said, up = self.process, None, False
+        for raw in process.stdout:
+            line = raw.decode(errors="replace").rstrip("\n")
+            if " is up: " in line and not up:
+                up = True
+                debug("AirDrop: the radio is up:", line)
+                self.on_up()
+            elif line.startswith("owly: "):
+                said = line.removeprefix("owly: ")
+                debug("AirDrop:", said)
+        process.wait()
+        if not up and process.returncode == 3 and awdl_up() and not self.stopping:
+            # Held by another: used while it lasts.
+            debug("AirDrop: the radio is someone else's; borrowing it")
+            self.borrowed = True
+            self.on_up()
+            while awdl_up() and not self.stopping:
+                time.sleep(1)
+            self.on_down(None if self.stopping else "the radio went down")
+            return
+        if not up and not said:
+            said = "the radio didn't come up"
+        self.on_down(None if self.stopping or (up and said is None) else said)
+
+
 class AirDrop:
     """Owly's radio and receiver, for a while. Its callbacks come from its own threads:
     on_offer(offer) when an iPhone asks (answered by offer.accept()/decline()), on_done(offer,
@@ -110,7 +201,7 @@ class AirDrop:
                  on_down: Callable[[str | None], None]):
         self.name, self.folder = name, folder
         self.on_offer, self.on_done, self.on_down = on_offer, on_done, on_down
-        self.radio: subprocess.Popen | None = None
+        self.radio = Radio(self._radio_up, self._radio_down)
         self.receiver: subprocess.Popen | None = None
         self.offer: Offer | None = None  # the one asked or coming in
         self.paths: list[str] = []
@@ -121,68 +212,23 @@ class AirDrop:
     def start(self, seconds: int) -> str | None:
         """The radio asked for, for `seconds`; None if it's on its way (on_down says if it doesn't
         come), else why not."""
-        if not available():
-            return "Owly isn't installed (github.com/t4t5/owly)"
-        try:
-            self.radio = self._run(["owly", "radio", "up", "--for", str(int(seconds))], stdin=False)
-        except OSError as error:
-            return str(error)
-        threading.Thread(target=self._radio_said, name="handset-airdrop-radio", daemon=True).start()
-        return None
+        return self.radio.start(seconds)
 
     def stop(self):
-        """Both commands asked to end (as Ctrl-C would): the radio is given back."""
+        """The receiver and the radio asked to end (as Ctrl-C would): the radio is given back."""
         self.stopping = True
-        for process in (self.receiver, self.radio):
-            if process and process.poll() is None:
-                try:
-                    process.send_signal(signal.SIGINT)
-                except OSError:
-                    pass
-        threading.Thread(target=self._reap, name="handset-airdrop-stop", daemon=True).start()
+        end(self.receiver)
+        self.radio.stop()
 
-    def _reap(self):
-        for process in (self.receiver, self.radio):
-            if not process:
-                continue
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+    def _radio_up(self):
+        problem = self._start_receiver()
+        if problem:
+            debug("AirDrop: no receiver:", problem)
+            self.radio.stop()
 
-    @staticmethod
-    def _run(command: list[str], stdin: bool) -> subprocess.Popen:
-        """One of Owly's commands, what it prints and what it tells its person in one stream, in
-        the order it said them: the files saved (printed) come before the next request (told)."""
-        # Ended with Handset: SIGINT, which has Owly give the radio back.
-        if shutil.which("setpriv"):
-            command = ["setpriv", "--pdeathsig", "INT", "--"] + command
-        return subprocess.Popen(command, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-
-    # ---- The radio ---------------------------------------------------------------------------
-
-    def _radio_said(self):
-        radio, said, up = self.radio, None, False
-        for raw in radio.stdout:
-            line = raw.decode(errors="replace").rstrip("\n")
-            if " is up: " in line and not up:
-                up = True
-                debug("AirDrop: the radio is up:", line)
-                problem = self._start_receiver()
-                if problem:
-                    said = problem
-                    self.stop()
-            elif line.startswith("owly: "):
-                said = line.removeprefix("owly: ")
-                debug("AirDrop:", said)
-        radio.wait()
-        if self.receiver and self.receiver.poll() is None:
-            self.receiver.send_signal(signal.SIGINT)
-        if not up and not said:
-            said = "the radio didn't come up"
-        self.on_down(None if self.stopping or (up and said is None) else said)
+    def _radio_down(self, why: str | None):
+        end(self.receiver)
+        self.on_down(why)
 
     # ---- The receiver ------------------------------------------------------------------------
 
@@ -191,7 +237,7 @@ class AirDrop:
             return None
         os.makedirs(self.folder, exist_ok=True)
         try:
-            self.receiver = self._run(["owly", "receive", "--dir", self.folder, "--name", self.name], stdin=True)
+            self.receiver = run(["owly", "receive", "--dir", self.folder, "--name", self.name], stdin=True)
         except OSError as error:
             return str(error)
         threading.Thread(target=self._receiver_said, name="handset-airdrop-receiver", daemon=True).start()
@@ -302,3 +348,176 @@ class AirDrop:
             self.on_done(offer, [], None)
         else:
             self.on_done(offer, None, why or "nothing came")
+
+
+# ---- Sending ----------------------------------------------------------------------------------
+
+BROWSE_S = 15  # one round of looking: a receiver not seen for two rounds has gone
+SEND_LOOK_S = 30  # how long a send looks for its receiver again
+
+
+@dataclass
+class Found:
+    """An AirDrop receiver that answered: an iPhone, iPad or Mac set to receive from everyone."""
+
+    id: str  # Owly's name for it: its service id, or its AWDL address
+    name: str  # as it calls itself ("Jane’s iPhone")
+    address: str = ""
+
+
+def found_line(line: str) -> Found | None:
+    """A receiver as `owly browse` lists it: its id, its name (quoted) and its address."""
+    instance, _, rest = line.strip().partition(" ")
+    parsed = rust_string(rest.lstrip())
+    if not instance or not parsed:
+        return None
+    name, after = parsed
+    address = after.strip().removeprefix("(").removesuffix(")")
+    return Found(instance, name, address)
+
+
+class Finder:
+    """The AirDrop receivers nearby, while a send window is open: Owly's radio, and `owly browse`
+    round after round. on_found(found) for each new one, on_lost(id) once it hasn't answered for
+    two rounds, on_down(why or None) if the radio goes; all from its own threads."""
+
+    def __init__(self, name: str, on_found: Callable[[Found], None], on_lost: Callable[[str], None],
+                 on_down: Callable[[str | None], None] = lambda why: None):
+        self.name = name
+        self.on_found, self.on_lost, self.on_down = on_found, on_lost, on_down
+        self.radio = Radio(self._radio_up, self._radio_down)
+        self.browser: subprocess.Popen | None = None
+        self.seen: dict[str, int] = {}  # a receiver's id → the round it last answered in
+        self.round = 0
+        self.paused = threading.Event()
+        self.stopping = False
+        self.up = False
+
+    def start(self, seconds: int = 1800) -> str | None:
+        return self.radio.start(seconds)
+
+    def stop(self):
+        self.stopping = True
+        self.paused.set()
+        end(self.browser)
+        self.radio.stop()
+
+    def pause(self):
+        """No looking while a send goes: the radio's air is the send's."""
+        self.paused.set()
+        end(self.browser)
+
+    def resume(self):
+        self.paused.clear()
+
+    def _radio_up(self):
+        self.up = True
+        threading.Thread(target=self._rounds, name="handset-airdrop-browse", daemon=True).start()
+
+    def _radio_down(self, why: str | None):
+        self.up = False
+        end(self.browser)
+        for found_id in list(self.seen):
+            self.seen.pop(found_id)
+            self.on_lost(found_id)
+        self.on_down(why)
+
+    def _rounds(self):
+        while not self.stopping and self.up:
+            if self.paused.is_set():
+                time.sleep(0.5)
+                continue
+            self.round += 1
+            try:
+                self.browser = run(["owly", "browse", "--name", self.name, "--seconds", str(BROWSE_S)])
+            except OSError as error:
+                debug("AirDrop: can't browse:", error)
+                return
+            for raw in self.browser.stdout:
+                line = raw.decode(errors="replace").rstrip("\n")
+                found = found_line(line) if not line.startswith(("owly: ", "not ")) else None
+                if found is None:
+                    if line:
+                        debug("AirDrop: browse:", line)
+                    continue
+                new = found.id not in self.seen
+                self.seen[found.id] = self.round
+                if new:
+                    self.on_found(found)
+            self.browser.wait()
+            if self.paused.is_set():
+                continue  # cut short: nothing learned about who's gone
+            for found_id, last in list(self.seen.items()):
+                if last < self.round - 1:
+                    self.seen.pop(found_id)
+                    self.on_lost(found_id)
+
+
+class Send:
+    """Files to an AirDrop receiver, by `owly send`, in its own thread. on_event(kind, value):
+    ("connecting", None), ("asking", None) while the receiver's person is asked, ("progress",
+    (sent, total)), then ("done", None), ("declined", None) or ("failed", why)."""
+
+    def __init__(self, found: Found, paths: list[str], name: str, on_event: Callable[[str, object], None]):
+        self.found, self.paths, self.name, self.on_event = found, paths, name, on_event
+        self.process: subprocess.Popen | None = None
+        self.cancelled = False
+        self.ended = False
+
+    def start(self):
+        threading.Thread(target=self._send, name="handset-airdrop-send", daemon=True).start()
+
+    def cancel(self):
+        self.cancelled = True
+        end(self.process)
+
+    def _event(self, kind: str, value=None):
+        if kind in ("done", "declined", "failed"):
+            if self.ended:
+                return
+            self.ended = True
+        self.on_event(kind, value)
+
+    def _send(self):
+        for path in self.paths:
+            if not os.path.isfile(path):
+                self._event("failed", f"{os.path.basename(path) or path} isn't a file")
+                return
+        total = sum(os.path.getsize(path) for path in self.paths)
+        self._event("connecting")
+        command = ["owly", "send", "--to", self.found.id, "--name", self.name, "--seconds", str(SEND_LOOK_S),
+                   "--", *self.paths]
+        try:
+            self.process = run(command)
+        except OSError as error:
+            self._event("failed", str(error))
+            return
+        said, last_progress, pending = None, 0.0, ""
+        while chunk := os.read(self.process.stdout.fileno(), 4096):
+            pending += chunk.decode(errors="replace")
+            *lines, pending = pending.replace("\r", "\n").split("\n")
+            for line in lines:
+                line = line.strip()
+                if line.startswith("sending to "):
+                    self._event("asking")
+                elif line == "accepted":
+                    self._event("progress", (0, total))
+                elif line.endswith(" bytes") and " / " in line:
+                    sent, _, of = line.removesuffix(" bytes").partition(" / ")
+                    now = time.monotonic()
+                    if sent.isdigit() and of.isdigit() and (now - last_progress > 0.1 or sent == of):
+                        last_progress = now
+                        self._event("progress", (int(sent), int(of)))
+                elif line == "delivered":
+                    self._event("done")
+                elif line == "declined":
+                    self._event("declined")
+                elif line.startswith("failed: "):
+                    self._event("failed", line.removeprefix("failed: "))
+                elif line.startswith("owly: "):
+                    said = line.removeprefix("owly: ")
+                    debug("AirDrop: send:", said)
+        self.process.wait()
+        if self.cancelled:
+            self._event("failed", "cancelled")
+        self._event("failed", said or f"owly stopped ({self.process.returncode})")

@@ -47,7 +47,7 @@ iOS, and standard Bluetooth profiles.
 | Drag-and-drop file transfer | To the phone's Download folder | To Photos and to the Files app |
 | Phone storage as a desktop folder | Shared storage | Media folders and apps that share their files |
 | Phone files in desktop search | Yes | Yes |
-| Receiving from the phone's share sheet | Quick Share, on the same Wi-Fi | AirDrop, through Owly |
+| Files with anyone's phone nearby, both ways | Quick Share, on the same Wi-Fi | AirDrop, through Owly |
 | Phone audio on the computer | Media, video and games (Android 11+) | All audio, plus phone calls (Bluetooth A2DP/HFP) |
 | The phone's camera as a webcam | Back or front camera (Android 12+) | No |
 | Desktop media controls | Title, artist, cover, position, seeking | Title, artist and album, with the cover from Apple's music catalogue |
@@ -448,6 +448,22 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
   over wireless debugging's encrypted link, or if the stream can't start, adb copies it. An
   iPhone's big files go on two connections at once (about 18 MB/s against 10 each way).
 
+### Sending to nearby phones
+
+- **For anyone's phone:** AirDrop to iPhones (and iPads and Macs), Quick Share to Android phones,
+  with no setting up. The other person accepts on their phone. Phones set up with Handset take files
+  dropped on their window without asking, and faster.
+- **Send to Nearby Phone** in Handset's launcher menu or main window, or `handset --send FILE…`. Files
+  can also be dropped on the window, or chosen with Choose…. Folders aren't sent.
+- **The window lists the phones that answer** while it's open, each with AirDrop or Quick Share under
+  its name. Phones that stop answering leave the list. iPhones answer with AirDrop set to Everyone for
+  10 Minutes; Android phones with Quick Share's visibility set to Everyone. Screens must be on.
+- **Picking a phone sends the files.** Its row says it's waiting for the other person (with the
+  4-digit code Quick Share shows on both screens), then the progress, then Sent, Declined or why
+  not. A stop button ends a send under way. Closing the window ends its sends.
+- **The AirDrop radio:** Owly lends it to one holder at a time, so sending and receiving share it:
+  whichever starts second uses the radio the other holds, for as long as that holds it.
+
 ### Receiving from nearby phones
 
 - **On request, for ten minutes:** **Receive from Nearby Phones** in Handset's launcher menu, or
@@ -645,6 +661,7 @@ Settings are stored in `~/.config/handset/settings.json`.
 | `handset --sync` | Run the background service: phone apps, notifications, media and file search |
 | `handset --pair-iphone` | Make the computer discoverable to pair an iPhone for notifications and audio |
 | `handset --webcam ID [--front]` | Offer an Android phone's camera as a webcam until stopped |
+| `handset --send [FILE...]` | Send files to a nearby phone by AirDrop or Quick Share |
 | `handset --receive` | List the computer in nearby phones' AirDrop and Quick Share for ten minutes |
 | `handset --forget-apps` | Remove every phone app from the launcher |
 
@@ -758,7 +775,7 @@ Handset is developed and validated on the following configuration:
 | Android | Android 17 |
 | iOS | iOS 27 |
 
-**Automated tests:** 432 tests across 33 test files run against a simulated Android device, a
+**Automated tests:** 455 tests across 33 test files run against a simulated Android device, a
 simulated iPhone helper and a simulated phone service, with no hardware required:
 
 ```sh
@@ -768,7 +785,9 @@ python3 -m unittest discover -s tests -t .
 iPhone notifications over Bluetooth and Play Sound Here on iPhone have been verified end to end on
 this configuration. So has receiving from nearby phones: a photo by AirDrop from an iPhone 12
 (Owly 0.5.0, Realtek RTL8852BE Wi-Fi in shared mode) and a 64 MB file by Quick Share from a
-Pixel 7, at about 20 MB/s over Wi-Fi, each accepted from the notification. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
+Pixel 7, at about 20 MB/s over Wi-Fi, each accepted from the notification. Sending too: a 51 MB
+video and a photo by Quick Share to the Pixel 7 at about 43 MB/s, arriving byte for byte, and the
+same by AirDrop to the iPhone 12 at about 0.6 MB/s. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
 graphics hardware haven't been tested yet.
 
 ---
@@ -795,6 +814,9 @@ graphics hardware haven't been tested yet.
   VLC for audio, and LocalSend or Chrome for everything else.
 - **AirDrop** needs Owly and a Wi-Fi card it supports. In Owly's shared mode the Wi-Fi network
   must be on channel 6, 44 or 149, and the iPhone must be set to Everyone for 10 Minutes.
+- **AirDrop is slow** through Owly on this computer's Wi-Fi card in shared mode: about 0.6 MB/s
+  sending (a 50 MB video took 85 s; one try stopped at 29 MB and had to be sent again). It suits
+  photos and documents. Quick Share, and Handset's own sends to phones set up with it, are far faster.
 - **Quick Share** reaches only phones on the same Wi-Fi network whose visibility is set to
   Everyone, because a computer that isn't signed in to Google can't be one of the phone's
   contacts.

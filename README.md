@@ -341,17 +341,27 @@ To turn notifications off, use the Notifications switch in Phones and Settings, 
 
 ## Files from nearby phones
 
-**Receive from Nearby Phones** (in Handset's launcher menu) or `handset --receive` lists this
-computer in nearby phones' share sheets for ten minutes, under its name (its pretty host name, or
-"Name’s Laptop"). The phones don't need to be connected to Handset.
+Files with anyone's phone nearby, including phones that aren't set up with Handset: AirDrop with
+iPhones and Quick Share with Android phones. The person on the other side accepts each share, as
+with any AirDrop or Quick Share. A phone set up with Handset doesn't ask: drop files on its window.
+
+**Send to Nearby Phone** (in Handset's launcher menu or its main window) or `handset --send FILE…`
+opens a window listing the phones nearby. Pick one to send the files to it. Its row shows the code
+Quick Share asks the other person to check, then the progress, then whether the files were sent.
+
+**Receive from Nearby Phones** (in Handset's launcher menu or its main window) or `handset --receive`
+lists this computer in nearby phones' share sheets for ten minutes, under its name (its pretty host
+name, or "Name’s Laptop").
 
 - **iPhone, by AirDrop,** through [Owly](https://github.com/t4t5/owly), installed separately. Owly
   lends the Wi-Fi card to AWDL, Apple's direct link between devices, alongside the normal Wi-Fi
-  connection on cards that support it (`owly doctor` says whether yours does). On the iPhone, set
-  AirDrop to Everyone for 10 Minutes.
-- **Android, by Quick Share,** over the same Wi-Fi network. On the phone, set Quick Share's
-  visibility to Everyone.
-- **Each offer is a notification** with Accept and Decline. Answer an AirDrop offer within about
+  connection on cards that support it (`owly doctor` says whether yours does). The iPhone shows up
+  and can send with AirDrop set to Everyone for 10 Minutes, and its screen on.
+- **Android, by Quick Share,** over the same Wi-Fi network. The phone shows up and can send with
+  Quick Share's visibility set to Everyone, and its screen on.
+- **Speed:** Quick Share runs at Wi-Fi speed (about 43 MB/s to a Pixel 7). AirDrop through Owly is
+  much slower (about 0.6 MB/s on the test computer), so it's best for photos and documents.
+- **Each offer received is a notification** with Accept and Decline. Answer an AirDrop offer within about
   13 seconds, because the iPhone gives up at 15. Unanswered offers are declined.
 - **Files go to Downloads,** without overwriting anything already there. A notification says
   when they've arrived, with Open and Show in Folder.

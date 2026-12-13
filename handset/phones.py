@@ -96,6 +96,14 @@ def checks() -> list[tuple[str, bool, str]]:
         pass
     found.append(("Bluetooth", bluez, "For an iPhone's notifications and sound" if bluez else
                   "Turn Bluetooth on (BlueZ) for an iPhone's notifications and sound"))
+    from . import airdrop, quickshare
+
+    owly = airdrop.available()
+    found.append(("AirDrop", owly, "Owly is here, for AirDrop with iPhones" if owly else
+                  "Install Owly (github.com/t4t5/owly) for AirDrop with iPhones"))
+    missing = quickshare.crypto_missing()
+    found.append(("Quick Share", not missing, "For Quick Share with Android phones" if not missing else
+                  "Install Python's cryptography package for Quick Share with Android phones"))
     return found
 
 
@@ -242,6 +250,7 @@ class PhonesWindow(Adw.ApplicationWindow):
         self.waiting_group = Adw.PreferencesGroup(title="Plugged In, Not Ready Yet", visible=False)
         page.add(self.waiting_group)
         page.add(self._settings_group())
+        page.add(self._nearby_group())
         self.computer = Adw.PreferencesGroup(title="This Computer")
         page.add(self.computer)
         view = Adw.ToolbarView(content=page)
@@ -410,6 +419,32 @@ class PhonesWindow(Adw.ApplicationWindow):
             row.connect("notify::active", self._sign_in_switched)
             group.add(row)
         return group
+
+    def _nearby_group(self) -> Adw.PreferencesGroup:
+        """Files with anyone's phone nearby, by AirDrop and Quick Share (nearby.py, sendnearby.py):
+        no setting up, and the other side accepts."""
+        group = Adw.PreferencesGroup(title="Nearby Phones",
+                                     description="AirDrop with iPhones and Quick Share with Android phones, "
+                                                 "anyone's: each file is accepted on the other side")
+        for title, subtitle, label, act in (
+                ("Send to a Nearby Phone", "Pick the files, then the phone", "Send…",
+                 lambda _b: self.get_application().send_nearby([])),
+                ("Receive from Nearby Phones", "This computer shows up in their share sheet for ten minutes",
+                 "Receive", self._receive)):
+            row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
+            button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+            button.connect("clicked", act)
+            row.add_suffix(button)
+            row.set_activatable_widget(button)
+            group.add(row)
+        return group
+
+    def _receive(self, _button):
+        from .appsync import ask_to_receive, start_if_needed
+
+        start_if_needed()
+        ask_to_receive()
+        self.say("Visible to nearby phones for ten minutes")
 
     def _switched(self, row, _param, key: str):
         from .window import save_settings

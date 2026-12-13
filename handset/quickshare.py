@@ -1,11 +1,14 @@
 """This computer in an Android phone's Quick Share (Google's Nearby Share, Wi-Fi LAN only): a phone
 on the same Wi-Fi lists it in its share sheet, and what it sends comes here once the person says
-yes. Receiving only; nothing is sent from here.
+yes (Receiver). And the other way (Finder, Send): phones on the same Wi-Fi that show themselves are
+listed, and files go to the one picked once its person says yes.
 
 How a phone finds it: Avahi announces a `_FC9F5ED42C8A._tcp` service (mDNS) for the port Handset
 listens on, named and described as Quick Share expects; and BlueZ sends a Bluetooth LE
 advertisement of the kind a phone sends while it shares, which has nearby Android devices start
-looking on their network (both switchable: tests announce nothing).
+looking on their network (both switchable: tests announce nothing). How it finds a phone: the
+same Bluetooth advertisement, which has phones that let everyone share with them announce their
+own service for a while, and Avahi browsing for it.
 
 What then comes over the connection, as NearDrop (github.com/grishka/NearDrop, PROTOCOL.md),
 rquickshare (github.com/Martichou/rquickshare) and pyquickshare (github.com/teaishealthy/
@@ -25,18 +28,24 @@ pyquickshare) worked it out, with Google's own .proto files (github.com/google/n
 Files go into the folder under names not taken ("photo.jpg", else "photo (2).jpg"), written to a
 part file first and given their name only once every file of the share has all its bytes: what
 fails or is cancelled leaves nothing behind.
+
+Sending is the same conversation from the phone's side of it: this computer asks to connect, is
+UKEY2's client, introduces the files, and once the person says yes sends them in chunks.
 """
 
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import hmac
+import mimetypes
 import os
 import secrets
 import selectors
 import shutil
 import socket
+import stat
 import string
 import threading
 import time
@@ -68,6 +77,17 @@ MAX_FILES = 10_000
 MAX_NAME_BYTES = 200  # file names, in UTF-8 (the disk's limit is 255; " (12).part" goes on top)
 SPARE_BYTES = 64 * 1024 * 1024  # what a share must leave free on the disk
 
+# Sending: how long a phone has to take the connection, to get to its question (it answers each
+# step at once), and its person to answer; a file's piece in each frame (as NearDrop and
+# rquickshare send them); how often progress is told; how long the phone has to close once it
+# has every byte (it closes first; NearDrop and rquickshare close at once, which works too).
+CONNECT_S = 10
+SETUP_S = 30
+ASKING_S = 60
+CHUNK_BYTES = 512 * 1024
+PROGRESS_S = 0.1
+FINISH_S = 15
+
 # ---- What the phone looks for (NearDrop PROTOCOL.md; rquickshare utils.rs gen_mdns_name) ------
 
 SERVICE_TYPE = "_FC9F5ED42C8A._tcp"  # the first 6 bytes of SHA-256("NearbySharing"), in hex
@@ -91,8 +111,13 @@ ADVERTISEMENT_XML = """<node><interface name="org.bluez.LEAdvertisement1">
 </interface></node>"""
 
 AVAHI = "org.freedesktop.Avahi"
+AVAHI_SERVER = "org.freedesktop.Avahi.Server"
 AVAHI_GROUP = "org.freedesktop.Avahi.EntryGroup"
-ANY_INTERFACE, IPV4 = -1, 0  # Avahi's: every interface; announced over IPv4, as the references do
+AVAHI_BROWSER = "org.freedesktop.Avahi.ServiceBrowser"
+# Avahi's: every interface; announced over IPv4, as the references do; phones looked for on both
+ANY_INTERFACE, ANY_PROTOCOL, IPV4, IPV6 = -1, -1, 0, 1
+KINDS = {1: "phone", 2: "tablet", 3: "laptop"}  # Found.kind by the endpoint info's device type
+FINDER_PATH = "/io/github/Officialbabs/Handset/quickshare/finder"  # the Bluetooth advertisement's, while looking
 
 # ---- Protocol numbers (from the .proto files) -------------------------------------------------
 
@@ -101,6 +126,7 @@ V1 = 1
 CONNECTION_REQUEST, CONNECTION_RESPONSE, PAYLOAD_TRANSFER, KEEP_ALIVE, DISCONNECTION = 1, 2, 3, 5, 6
 CONNECTION_ACCEPTED = 1  # ConnectionResponseFrame.ResponseStatus
 LINUX = 100  # OsInfo.OsType
+WIFI_LAN = 5  # Medium
 DATA, CONTROL = 1, 2  # PayloadTransferFrame.PacketType
 BYTES, FILE = 1, 2  # PayloadHeader.PayloadType
 LAST_CHUNK = 1  # PayloadChunk.Flags
@@ -119,6 +145,11 @@ DEVICE_TO_DEVICE_MESSAGE = 13
 INTRODUCTION, RESPONSE, PAIRED_KEY_ENCRYPTION, PAIRED_KEY_RESULT, CANCEL = 1, 2, 3, 4, 6
 ACCEPT, REJECT, NOT_ENOUGH_SPACE, UNSUPPORTED, TIMED_OUT = 1, 2, 3, 4, 5
 UNABLE = 3  # PairedKeyResultFrame.Status: this side can't tell whose the phone is
+IMAGE, VIDEO, ANDROID_APP, AUDIO = 1, 2, 3, 4  # FileMetadata.Type (0: anything else)
+APK = "application/vnd.android.package-archive"
+# A phone's answer other than yes or no, in words.
+ANSWERS = {NOT_ENOUGH_SPACE: "not enough space on the phone", UNSUPPORTED: "the phone can't take these files",
+           TIMED_OUT: "not answered in time"}
 
 # The salts of the keys after UKEY2 (NearDrop PROTOCOL.md; rquickshare inbound.rs).
 D2D_SALT = hashlib.sha256(b"D2D").digest()  # 82AA55A0…
@@ -364,12 +395,12 @@ def pin_code(auth: bytes) -> str:
 _CRYPTO: SimpleNamespace | None = None
 
 
-def crypto_missing() -> str | None:
+def crypto_missing(doing: str = "receiving from Android phones") -> str | None:
     """Why not, when the system's `cryptography` package (P-256 and AES) isn't here."""
     try:
         _crypto()
     except ImportError:
-        return "receiving from Android phones needs Python's cryptography package (python3-cryptography)"
+        return f"{doing} needs Python's cryptography package (python3-cryptography)"
     return None
 
 
@@ -527,6 +558,38 @@ class Ukey2Server:
         return derive_keys(shared, self.client_init, self.server_init)
 
 
+class Ukey2Client:
+    """UKEY2 from the sending side: `client_init` commits to this side's key (a SHA-512 of
+    `client_finish`, which carries it), the phone's ServerInit answers with its own, and
+    `client_finish` goes after it."""
+
+    def __init__(self):
+        self.private, x, y = new_key_pair()
+        self.client_finish = message((1, CLIENT_FINISH), (2, message((1, public_key_message(x, y)))))
+        commitment = message((1, P256_SHA512), (2, hashlib.sha512(self.client_finish).digest()))
+        init = message((1, 1), (2, os.urandom(32)), (3, [commitment]), (4, NEXT_PROTOCOL))
+        self.client_init = message((1, CLIENT_INIT), (2, init))
+
+    def finish(self, raw: bytes) -> Keys:
+        """The keys, from the phone's ServerInit (the whole Ukey2Message frame)."""
+        wrapper = Fields(raw)
+        kind = wrapper.number(1)
+        if kind == ALERT:
+            refusal = Fields(wrapper.data(2))
+            raise ProtocolError(f"the phone refused UKEY2 ({refusal.number(1)}: {refusal.text(2)})")
+        if kind != SERVER_INIT:
+            raise ProtocolError(f"UKEY2 answered with message type {kind}")
+        init = Fields(wrapper.data(2))
+        if init.number(1) != 1 or len(init.data(2)) != 32 or init.number(3) != P256_SHA512:
+            raise ProtocolError("a ServerInit of another version, random or cipher")
+        x, y = read_public_key(init.data(4))
+        try:
+            shared = shared_secret(self.private, x, y)
+        except ValueError as error:
+            raise ProtocolError("the phone's key isn't a point on P-256") from error
+        return derive_keys(shared, self.client_init, raw, server=False)
+
+
 class Channel:
     """The encrypted layer: each frame in a DeviceToDeviceMessage with its sequence number, that in
     AES-256-CBC (random IV, PKCS#7), in a SecureMessage signed with HMAC-SHA256. Each side numbers
@@ -605,9 +668,23 @@ def bytes_payload(payload_id: int, data: bytes) -> list[bytes]:
             offline(PAYLOAD_TRANSFER, 4, message((1, DATA), (2, header), (3, message((1, LAST_CHUNK), (2, len(data))))))]
 
 
-def sharing(kind: int, number: int, part: bytes) -> bytes:
-    """One of Quick Share's own frames (version 1)."""
-    return message((1, V1), (2, message((1, kind), (number, part))))
+def sharing(kind: int, number: int | None = None, part: bytes | None = None) -> bytes:
+    """One of Quick Share's own frames (version 1), with its part in V1Frame's field `number`."""
+    inner = message((1, kind), (number, part)) if number else message((1, kind))
+    return message((1, V1), (2, inner))
+
+
+def sharing_frame(data: bytes) -> tuple[int | None, Fields]:
+    """A "bytes" message as one of Quick Share's own frames: its type and V1Frame; None for a
+    message that isn't one (a preview, or something newer than this side knows)."""
+    try:
+        frame = Fields(data)
+        v1 = frame.message(2)
+        if v1 and frame.number(1) == V1:
+            return v1.number(1), v1
+    except ProtocolError:
+        pass
+    return None, EMPTY
 
 
 def paired_key_encryption() -> bytes:
@@ -625,6 +702,43 @@ def response(status: int) -> bytes:
 
 def payload_id() -> int:
     return secrets.randbits(63)
+
+
+def connection_request(endpoint_id: bytes, name: str) -> bytes:
+    """Who this computer is, asking a phone to connect over Wi-Fi (as NearDrop and rquickshare
+    ask: no keep-alive times, so the phone keeps its own)."""
+    info = endpoint_info(name)
+    return offline(CONNECTION_REQUEST, 2, message((1, endpoint_id), (2, info[18:]), (5, [WIFI_LAN]), (6, info)))
+
+
+def file_type(mime: str, name: str) -> int:
+    for prefix, kind in (("image/", IMAGE), ("video/", VIDEO), ("audio/", AUDIO)):
+        if mime.startswith(prefix):
+            return kind
+    return ANDROID_APP if mime == APK or name.lower().endswith(".apk") else 0
+
+
+def introduction(files: list[_Outgoing]) -> bytes:
+    """The files on offer: name, kind, payload id, size, MIME type, and an id of their own."""
+    metadata = [message((1, one.name), (2, file_type(one.mime, one.name)), (3, one.payload), (4, one.size),
+                        (5, one.mime), (6, payload_id())) for one in files]
+    return sharing(INTRODUCTION, 2, message((1, metadata)))
+
+
+def _file_header(one: _Outgoing) -> bytes:
+    return message((1, one.payload), (2, FILE), (3, one.size), (4, False))
+
+
+def file_chunk(one: _Outgoing, offset: int, body: bytes | None) -> bytes:
+    """A piece of a file at `offset`; without a body, the empty last one (flagged) after the rest."""
+    chunk = message((1, 0), (2, offset), (3, body)) if body else message((1, LAST_CHUNK), (2, offset))
+    return offline(PAYLOAD_TRANSFER, 4, message((1, DATA), (2, _file_header(one)), (3, chunk)))
+
+
+def payload_cancelled(one: _Outgoing) -> bytes:
+    """Nearby Connections' own word that a file stops where it got to."""
+    control = message((1, PAYLOAD_CANCELED), (2, one.sent))
+    return offline(PAYLOAD_TRANSFER, 4, message((1, CONTROL), (2, _file_header(one)), (4, control)))
 
 
 # ---- The offer ------------------------------------------------------------------------------
@@ -743,7 +857,8 @@ class BluetoothTrigger:
 
     needed = False
 
-    def __init__(self):
+    def __init__(self, path: str = ADVERTISEMENT_PATH):
+        self.path = path  # its D-Bus object (the receiver's and the finder's are apart)
         self.bus: Gio.DBusConnection | None = None
         self.adapter: str | None = None
         self.registration = 0
@@ -761,11 +876,11 @@ class BluetoothTrigger:
             return "no Bluetooth adapter that can advertise"
         info = Gio.DBusNodeInfo.new_for_xml(ADVERTISEMENT_XML).interfaces[0]
         try:
-            self.registration = self.bus.register_object(ADVERTISEMENT_PATH, info, self._call, self._property, None)
+            self.registration = self.bus.register_object(self.path, info, self._call, self._property, None)
         except GLib.Error as error:
             return f"couldn't offer the Bluetooth advertisement ({error.message})"
         self.bus.call("org.bluez", self.adapter, "org.bluez.LEAdvertisingManager1", "RegisterAdvertisement",
-                      GLib.Variant("(oa{sv})", (ADVERTISEMENT_PATH, {})), None, Gio.DBusCallFlags.NONE, 10000, None,
+                      GLib.Variant("(oa{sv})", (self.path, {})), None, Gio.DBusCallFlags.NONE, 10000, None,
                       self._registered, None)
         return None
 
@@ -788,13 +903,17 @@ class BluetoothTrigger:
     def withdraw(self):
         if self.bus and self.registration:
             self.bus.call("org.bluez", self.adapter, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement",
-                          GLib.Variant("(o)", (ADVERTISEMENT_PATH,)), None, Gio.DBusCallFlags.NONE, 3000, None,
+                          GLib.Variant("(o)", (self.path,)), None, Gio.DBusCallFlags.NONE, 3000, None,
                           None, None)
             self.bus.unregister_object(self.registration)
             self.registration = 0
 
 
 # ---- The receiver ---------------------------------------------------------------------------
+
+# The endpoint ids receivers here announce (on the main thread), so a Finder doesn't list them.
+OWN_ENDPOINTS: set[str] = set()
+
 
 def listen(address: str = "", port: int = 0) -> socket.socket:
     """A TCP socket listening on `port` (0: a free one), on every interface: IPv6 and IPv4 at once
@@ -844,6 +963,7 @@ class Receiver:
         self.wanted_port = port  # 0: a free one
         self.port = port  # after start(), the one it listens on
         self.announced: list[Announcer] = []
+        self.endpoint_id: bytes | None = None  # who it is to phones, while it runs
         self.listener: socket.socket | None = None
         self.wake: socket.socket | None = None  # writing to it ends the listening thread
         self.running = False
@@ -883,6 +1003,8 @@ class Receiver:
         selector.register(listener, selectors.EVENT_READ, "phone")
         selector.register(stopper, selectors.EVENT_READ, "stop")
         self.listener = listener
+        self.endpoint_id = endpoint_id
+        OWN_ENDPOINTS.add(endpoint_id.decode())
         self.running = True
         threading.Thread(target=self._listen, args=(selector, listener, stopper, self.wake),
                          name="handset-quickshare-listen", daemon=True).start()
@@ -896,6 +1018,7 @@ class Receiver:
             return
         self.running = False
         self._withdraw()
+        OWN_ENDPOINTS.discard(self.endpoint_id.decode())
         try:
             self.wake.send(b"x")
         except OSError:
@@ -959,11 +1082,17 @@ class Receiver:
 
 
 class _Over(Exception):
-    """The connection's end, for a reason in words (declined, cancelled, gone…)."""
+    """The connection's end, for a reason in words (declined, cancelled, gone…). `tell`: the phone
+    is to hear first that this side stops (when sending)."""
 
-    def __init__(self, why: str):
+    def __init__(self, why: str, tell: bool = False):
         super().__init__(why)
         self.why = why
+        self.tell = tell
+
+
+class _Lost(_Over):
+    """The phone closed the connection, or said it goes."""
 
 
 @dataclass
@@ -979,35 +1108,24 @@ class _Incoming:
     whole: bool = False
 
 
-class _Transfer:
-    """One phone's connection, on its own thread: the handshake, the question, what it sends."""
+class _Link:
+    """One connection's frames, on the thread that runs it: each after its length, encrypted once
+    `channel` is set. The thread waits for the phone, for _wake() (stop, cancel, the person's
+    answer) and TICK_S at most, then looks at the clock in _tick()."""
 
-    def __init__(self, receiver: Receiver, sock: socket.socket, address: str):
-        self.receiver = receiver
-        self.folder = receiver.folder
-        self.sock = sock
-        self.address = address
-        self.waker, self.wakeup = socket.socketpair()  # stop() and the person's answer wake the thread
+    def __init__(self):
+        self.sock: socket.socket | None = None
+        self.waker, self.wakeup = socket.socketpair()
         self.selector = selectors.DefaultSelector()
+        self.selector.register(self.wakeup, selectors.EVENT_READ, "wake")
         self.inbox = bytearray()
         self.heard = self.said = time.monotonic()
         self.silent_s, self.keep_alive_s = SILENT_S, KEEP_ALIVE_S
-        self.sender = "Nearby device"
-        self.pin: str | None = None
         self.channel: Channel | None = None
-        self.answered_paired_key = False
-        self.offer: Offer | None = None
-        self.answer_by = 0.0
-        self.accepted = False
-        self.files: dict[int, _Incoming] = {}
-        self.text_id: int | None = None
         self.messages: dict[int, bytearray] = {}  # "bytes" payloads coming in, by id
-        self.result: list[str] | None = None
-        self.stopping = False
 
-    def stop(self):
-        self.stopping = True
-        self._wake()
+    def _tick(self):
+        raise NotImplementedError
 
     def _wake(self):
         try:
@@ -1015,13 +1133,151 @@ class _Transfer:
         except OSError:
             pass
 
+    def _attach(self, sock: socket.socket):
+        """The phone's connection, watched from now on."""
+        sock.settimeout(SEND_S)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.selector.register(sock, selectors.EVENT_READ, "phone")
+        self.sock = sock
+        self.heard = self.said = time.monotonic()
+
+    def _next_frame(self, wait: float | None = None) -> bytes | None:
+        """The next whole frame; None when nothing came within `wait` (a tick), or something woke the
+        thread (so the caller looks at the clock, the answer and stop())."""
+        frame = self._whole_frame()
+        if frame is not None:
+            return frame
+        for key, _mask in self.selector.select(TICK_S if wait is None else wait):
+            if key.data == "wake":
+                try:
+                    self.wakeup.recv(64)
+                except OSError:
+                    pass
+            elif key.data == "phone":
+                data = self.sock.recv(RECEIVE_BYTES)
+                if not data:
+                    raise _Lost("the connection was lost")
+                self.inbox += data
+                self.heard = time.monotonic()
+        return self._whole_frame()
+
+    def _whole_frame(self) -> bytes | None:
+        if len(self.inbox) < 4:
+            return None
+        length = int.from_bytes(self.inbox[:4], "big")
+        if length > MAX_FRAME:
+            raise ProtocolError(f"a frame of {length} bytes")
+        if len(self.inbox) < 4 + length:
+            return None
+        frame = bytes(self.inbox[4:4 + length])
+        del self.inbox[:4 + length]
+        return frame
+
+    def _plain_frame(self) -> bytes:
+        """The next frame of the handshake, waiting for it (and minding the clock)."""
+        while True:
+            frame = self._next_frame()
+            if frame is not None:
+                return frame
+            self._tick()
+
+    def _send_raw(self, data: bytes):
+        self.sock.sendall(len(data).to_bytes(4, "big") + data)
+        self.said = time.monotonic()
+
+    def _send(self, frame: bytes):
+        """An OfflineFrame, encrypted once the handshake is done."""
+        self._send_raw(self.channel.seal(frame) if self.channel else frame)
+
+    def _try_send(self, frame: bytes):
+        try:
+            self._send(frame)
+        except OSError:
+            pass
+
+    def _send_sharing(self, frame: bytes):
+        for part in bytes_payload(payload_id(), frame):
+            self._send(part)
+
+    def _keep_alive(self):
+        """One of this side's own, when it's time (once encrypted: Android wants them)."""
+        if self.channel and time.monotonic() - self.said >= self.keep_alive_s:
+            self._send(keep_alive(False))
+
+    def _open(self, raw: bytes) -> tuple[int, Fields]:
+        """An encrypted frame's type and V1Frame; a keep-alive answered on the way."""
+        v1 = Fields(self.channel.open(raw)).message(2) or EMPTY
+        kind = v1.number(1)
+        if kind == KEEP_ALIVE and not (v1.message(6) or EMPTY).flag(1):
+            self._send(keep_alive(True))
+        return kind, v1
+
+    def _bytes_chunk(self, number: int, total: int, chunk: Fields) -> bytes | None:
+        """A piece of a "bytes" payload; the whole message once its last piece came."""
+        if total > MAX_MESSAGE:
+            raise ProtocolError(f"a message of {total} bytes")
+        buffer = self.messages.get(number)
+        if buffer is None:
+            if len(self.messages) >= MAX_MESSAGES:
+                raise ProtocolError("too many messages at once")
+            buffer = self.messages[number] = bytearray()
+        body = chunk.data(3)
+        if chunk.number(2) != len(buffer):
+            raise ProtocolError("a message's pieces out of order")
+        if len(buffer) + len(body) > MAX_MESSAGE:
+            raise ProtocolError("a message longer than allowed")
+        buffer += body
+        if not chunk.number(1) & LAST_CHUNK:
+            return None
+        del self.messages[number]
+        return bytes(buffer)
+
+    def _close(self):
+        """Closed after the phone had a moment to read the last frames: closing with its data still
+        unread would reset the connection, and could lose them."""
+        if self.sock:
+            try:
+                self.sock.shutdown(socket.SHUT_WR)
+                end = time.monotonic() + LINGER_S
+                self.sock.settimeout(LINGER_S)
+                while time.monotonic() < end and self.sock.recv(RECEIVE_BYTES):
+                    pass
+            except OSError:
+                pass
+        self.selector.close()
+        for sock in (self.sock, self.waker, self.wakeup):
+            if sock:
+                sock.close()
+
+
+class _Transfer(_Link):
+    """One phone's connection, on its own thread: the handshake, the question, what it sends."""
+
+    def __init__(self, receiver: Receiver, sock: socket.socket, address: str):
+        super().__init__()
+        self.receiver = receiver
+        self.folder = receiver.folder
+        self.sock = sock  # watched once its thread runs
+        self.address = address
+        self.sender = "Nearby device"
+        self.pin: str | None = None
+        self.answered_paired_key = False
+        self.offer: Offer | None = None
+        self.answer_by = 0.0
+        self.accepted = False
+        self.files: dict[int, _Incoming] = {}
+        self.text_id: int | None = None
+        self.result: list[str] | None = None
+        self.stopping = False
+
+    def stop(self):
+        self.stopping = True
+        self._wake()
+
     def run(self):
         paths, why = None, None
         try:
-            self.sock.settimeout(SEND_S)
-            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.selector.register(self.sock, selectors.EVENT_READ, "phone")
-            self.selector.register(self.wakeup, selectors.EVENT_READ, "wake")
+            self._attach(self.sock)
             debug("Quick Share: a connection from", self.address)
             self._handshake()
             self._send_sharing(paired_key_encryption())
@@ -1059,81 +1315,6 @@ class _Transfer:
         if self.offer:
             self.receiver._report(self.offer, paths, why)
 
-    # -- frames in and out
-
-    def _next_frame(self) -> bytes | None:
-        """The next whole frame; None when nothing came within a tick, or something woke the thread
-        (so the caller looks at the clock, the answer and stop())."""
-        frame = self._whole_frame()
-        if frame is not None:
-            return frame
-        for key, _mask in self.selector.select(TICK_S):
-            if key.data == "wake":
-                try:
-                    self.wakeup.recv(64)
-                except OSError:
-                    pass
-            else:
-                data = self.sock.recv(RECEIVE_BYTES)
-                if not data:
-                    raise _Over("the connection was lost")
-                self.inbox += data
-                self.heard = time.monotonic()
-        return self._whole_frame()
-
-    def _whole_frame(self) -> bytes | None:
-        if len(self.inbox) < 4:
-            return None
-        length = int.from_bytes(self.inbox[:4], "big")
-        if length > MAX_FRAME:
-            raise ProtocolError(f"a frame of {length} bytes")
-        if len(self.inbox) < 4 + length:
-            return None
-        frame = bytes(self.inbox[4:4 + length])
-        del self.inbox[:4 + length]
-        return frame
-
-    def _plain_frame(self) -> bytes:
-        """The next frame of the handshake, waiting for it (and minding stop() and silence)."""
-        while True:
-            frame = self._next_frame()
-            if frame is not None:
-                return frame
-            self._tick()
-
-    def _send_raw(self, data: bytes):
-        self.sock.sendall(len(data).to_bytes(4, "big") + data)
-        self.said = time.monotonic()
-
-    def _send(self, frame: bytes):
-        """An OfflineFrame, encrypted once the handshake is done."""
-        self._send_raw(self.channel.seal(frame) if self.channel else frame)
-
-    def _try_send(self, frame: bytes):
-        try:
-            self._send(frame) if self.channel else self._send_raw(frame)
-        except OSError:
-            pass
-
-    def _send_sharing(self, frame: bytes):
-        for part in bytes_payload(payload_id(), frame):
-            self._send(part)
-
-    def _close(self):
-        """Closed after the phone had a moment to read the last frames: closing with its data still
-        unread would reset the connection, and could lose them."""
-        try:
-            self.sock.shutdown(socket.SHUT_WR)
-            end = time.monotonic() + LINGER_S
-            self.sock.settimeout(LINGER_S)
-            while time.monotonic() < end and self.sock.recv(RECEIVE_BYTES):
-                pass
-        except OSError:
-            pass
-        self.selector.close()
-        for sock in (self.sock, self.waker, self.wakeup):
-            sock.close()
-
     def _tick(self):
         """Between frames: stop(), a silent phone, the person's answer or its lateness, keep-alives."""
         now = time.monotonic()
@@ -1149,8 +1330,7 @@ class _Transfer:
             elif answer is False:
                 self._send_sharing(response(TIMED_OUT if late else REJECT))
                 raise _Over("not answered in time" if late else "declined")
-        if self.channel and now - self.said >= self.keep_alive_s:
-            self._send(keep_alive(False))
+        self._keep_alive()
 
     # -- the handshake, in plain text
 
@@ -1182,17 +1362,12 @@ class _Transfer:
     # -- encrypted frames
 
     def _take(self, raw: bytes):
-        frame = Fields(self.channel.open(raw))
-        v1 = frame.message(2) or EMPTY
-        kind = v1.number(1)
-        if kind == KEEP_ALIVE:
-            if not (v1.message(6) or EMPTY).flag(1):
-                self._send(keep_alive(True))
-        elif kind == DISCONNECTION:
+        kind, v1 = self._open(raw)
+        if kind == DISCONNECTION:
             raise _Over("the phone cancelled")
         elif kind == PAYLOAD_TRANSFER:
             self._payload(v1.message(4) or EMPTY)
-        else:
+        elif kind != KEEP_ALIVE:
             debug("Quick Share: ignored a frame of type", kind)
 
     def _payload(self, transfer: Fields):
@@ -1214,35 +1389,18 @@ class _Transfer:
             raise ProtocolError(f"a payload of type {header.number(2)}")
 
     def _message_chunk(self, number: int, total: int, chunk: Fields):
-        if total > MAX_MESSAGE:
-            raise ProtocolError(f"a message of {total} bytes")
-        buffer = self.messages.get(number)
-        if buffer is None:
-            if len(self.messages) >= MAX_MESSAGES:
-                raise ProtocolError("too many messages at once")
-            buffer = self.messages[number] = bytearray()
-        body = chunk.data(3)
-        if chunk.number(2) != len(buffer):
-            raise ProtocolError("a message's pieces out of order")
-        if len(buffer) + len(body) > MAX_MESSAGE:
-            raise ProtocolError("a message longer than allowed")
-        buffer += body
-        if chunk.number(1) & LAST_CHUNK:
-            del self.messages[number]
-            if number == self.text_id and self.accepted:
-                self.offer.text = bytes(buffer).decode("utf-8", "replace")
-                self.result = []
-            else:
-                self._sharing_frame(bytes(buffer))
+        whole = self._bytes_chunk(number, total, chunk)
+        if whole is None:
+            return
+        if number == self.text_id and self.accepted:
+            self.offer.text = whole.decode("utf-8", "replace")
+            self.result = []
+        else:
+            self._sharing_frame(whole)
 
     def _sharing_frame(self, data: bytes):
-        try:
-            frame = Fields(data)
-            v1 = frame.message(2)
-            kind = v1.number(1) if v1 and frame.number(1) == V1 else None
-        except ProtocolError:
-            kind = None
-        if kind is None:  # a preview, or something newer than this side knows
+        kind, v1 = sharing_frame(data)
+        if kind is None:
             debug("Quick Share: ignored a message that isn't a sharing frame")
         elif kind == PAIRED_KEY_ENCRYPTION:
             if not self.answered_paired_key:
@@ -1354,3 +1512,467 @@ class _Transfer:
                 except OSError:
                     pass
                 incoming.part = None
+
+
+# ---- Finding phones -------------------------------------------------------------------------
+
+@dataclass
+class Found:
+    """A phone (or another device) Quick Share can send to, as its service on the network says."""
+
+    id: str  # the endpoint id: stable while the phone is visible
+    name: str  # its visible name, or a fallback like "Android phone"
+    kind: str  # "phone", "tablet", "laptop" or "device"
+    host: str  # the address to connect to (IPv4 preferred)
+    port: int
+
+
+def endpoint_of(service: str) -> str | None:
+    """The endpoint id in a Quick Share service's name (see instance_name()); None for a name that
+    isn't one."""
+    try:
+        data = base64.urlsafe_b64decode(service + "=" * (-len(service) % 4))
+        if len(data) >= 10 and data[0] == PCP and data[5:8] == SERVICE_ID_HASH:
+            return data[1:5].decode("ascii")
+    except (ValueError, UnicodeDecodeError):
+        pass
+    return None
+
+
+def device_of(txt: list[bytes]) -> tuple[str, str] | None:
+    """A Quick Share service's name and kind from its TXT record's `n` (the endpoint info); None
+    when it has none, or it doesn't decode. Some phones send only the first 17 bytes, without a
+    name (rquickshare issue #431): then what kind of device it is stands for its name."""
+    for entry in txt:
+        if entry.startswith(b"n="):
+            value = entry[2:]
+            try:
+                info = base64.urlsafe_b64decode(value + b"=" * (-len(value) % 4))
+            except ValueError:
+                return None
+            if len(info) < 17:
+                return None
+            return sender_name(info), KINDS.get(info[0] >> 1 & 7, "device")
+    return None
+
+
+class Finder:
+    """Phones to send to, while it runs (from start() to stop(), on the main thread): Avahi
+    browses for Quick Share's service, and each one found is resolved and reported with
+    `on_found(found)`, `on_lost(id)` once it goes (on the main loop, as Avahi's signals come).
+    A phone seen over IPv4 and IPv6 is one Found, by its endpoint id (IPv4 preferred); when its
+    address or name changes, the same Found is updated and reported again. Receivers here (and
+    `own_id`) aren't listed. With `trigger`, the Bluetooth advertisement goes out meanwhile:
+    phones that let everyone share with them only announce themselves for a while after it, or
+    while their own Quick Share screen is open."""
+
+    def __init__(self, on_found: Callable[[Found], None], on_lost: Callable[[str], None], *,
+                 own_id: bytes | None = None, trigger: bool = True):
+        self.on_found, self.on_lost = on_found, on_lost
+        self.own_id = own_id.decode("ascii", "replace") if own_id else None
+        self.trigger = BluetoothTrigger(FINDER_PATH) if trigger else None
+        self.triggered = False
+        self.bus: Gio.DBusConnection | None = None  # the system bus (a stand-in in tests)
+        self.path: str | None = None  # Avahi's browser, while browsing
+        self.signals = 0
+        self.round = 0  # what's resolved for an earlier start() is too late
+        # Each service Avahi has, by (interface, protocol, name, domain): its endpoint id; and by
+        # endpoint id, its services resolved: (rank, host, port, name, kind).
+        self.services: dict[tuple, str] = {}
+        self.places: dict[str, dict[tuple, tuple]] = {}
+        self.found: dict[str, Found] = {}
+
+    def start(self) -> str | None:
+        """None once browsing; else why not, in words."""
+        if self.path:
+            return None
+        self.round += 1
+        try:
+            self.bus = self.bus or Gio.bus_get_sync(Gio.BusType.SYSTEM)
+            # Its signals are taken before the browser exists: Avahi may send the first at once.
+            self.signals = self.bus.signal_subscribe(AVAHI, AVAHI_BROWSER, None, None, None,
+                                                     Gio.DBusSignalFlags.NONE, self._signal)
+            reply = self.bus.call_sync(AVAHI, "/", AVAHI_SERVER, "ServiceBrowserNew",
+                                       GLib.Variant("(iissu)", (ANY_INTERFACE, ANY_PROTOCOL, SERVICE_TYPE, "local", 0)),
+                                       GLib.VariantType("(o)"), Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as error:
+            debug("Quick Share: Avahi:", error.message)
+            self.stop()
+            return "Avahi isn't answering, so phones on the network can't be found"
+        self.path = reply.unpack()[0]
+        if self.trigger:
+            problem = self.trigger.announce(0, b"", "")
+            self.triggered = problem is None
+            if problem:
+                debug("Quick Share: looking without Bluetooth:", problem)
+        debug("Quick Share: looking for phones")
+        return None
+
+    def stop(self) -> None:
+        """Browsing and the Bluetooth advertisement ended. Quick; again changes nothing."""
+        if self.triggered:
+            self.triggered = False
+            try:
+                self.trigger.withdraw()
+            except GLib.Error as error:
+                debug("Quick Share: Bluetooth:", error.message)
+        if self.bus and self.signals:
+            self.bus.signal_unsubscribe(self.signals)
+            self.signals = 0
+        if self.bus and self.path:
+            self.bus.call(AVAHI, self.path, AVAHI_BROWSER, "Free", None, None, Gio.DBusCallFlags.NONE, 2000, None,
+                          None, None)
+        self.path = None
+        self.services.clear()
+        self.places.clear()
+        self.found.clear()
+
+    def _signal(self, bus, _sender, path, _interface, name, params):
+        if path != self.path or name not in ("ItemNew", "ItemRemove"):
+            return
+        interface, protocol, service, kind, domain, _flags = params.unpack()
+        key = (interface, protocol, service, domain)
+        if name == "ItemRemove":
+            endpoint = self.services.pop(key, None)
+            if endpoint:
+                self.places.get(endpoint, {}).pop(key, None)
+                self._settle(endpoint)
+            return
+        endpoint = endpoint_of(service)
+        if endpoint is None or endpoint == self.own_id or endpoint in OWN_ENDPOINTS:
+            return
+        self.services[key] = endpoint
+        # Resolved for the protocol it was seen on: a phone on both has an IPv4 and an IPv6 address.
+        bus.call(AVAHI, "/", AVAHI_SERVER, "ResolveService",
+                 GLib.Variant("(iisssiu)", (interface, protocol, service, kind, domain, protocol, 0)), None,
+                 Gio.DBusCallFlags.NONE, 10000, None, self._resolved, (self.round, key))
+
+    def _resolved(self, bus, result, token):
+        round_, key = token
+        try:
+            reply = bus.call_finish(result).unpack()
+        except GLib.Error as error:
+            debug("Quick Share: couldn't resolve", key[2], error.message)
+            return
+        endpoint = self.services.get(key)
+        if round_ != self.round or not self.path or endpoint is None:
+            return
+        interface, address_protocol, address, port = reply[0], reply[6], reply[7], reply[8]
+        device = device_of([bytes(entry) for entry in reply[9]])
+        if device is None:
+            debug("Quick Share: no endpoint info to read from", key[2])
+            return
+        link_local = address_protocol == IPV6 and address.lower().startswith("fe80:")
+        host = f"{address}%{interface}" if link_local else address
+        rank = (address_protocol != IPV4, link_local)
+        self.places.setdefault(endpoint, {})[key] = (rank, host, port, *device)
+        self._settle(endpoint)
+
+    def _settle(self, endpoint: str):
+        """The endpoint reported as its best place says (or lost, with none left)."""
+        places = self.places.get(endpoint)
+        if not places:
+            self.places.pop(endpoint, None)
+            if self.found.pop(endpoint, None):
+                self.on_lost(endpoint)
+            return
+        _rank, host, port, name, kind = min(places.values())
+        found = self.found.get(endpoint)
+        if found is None:
+            found = self.found[endpoint] = Found(endpoint, name, kind, host, port)
+        elif (found.name, found.kind, found.host, found.port) != (name, kind, host, port):
+            found.name, found.kind, found.host, found.port = name, kind, host, port
+        else:
+            return
+        debug("Quick Share: found", found)
+        self.on_found(found)
+
+
+# ---- Sending --------------------------------------------------------------------------------
+
+@dataclass
+class _Outgoing:
+    """A file on offer, as it goes."""
+
+    path: str
+    name: str
+    size: int
+    mime: str
+    payload: int = field(default_factory=payload_id)
+    sent: int = 0
+
+
+def shown_name(path: str) -> str:
+    """A path's last part, as a phone is to see it (names that aren't UTF-8 made so)."""
+    name = os.path.basename(os.path.normpath(path)) or path
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+class Send(_Link):
+    """Files to a phone a Finder found, on a thread of its own from start(): connected, introduced,
+    asked, sent. `on_event(kind, value)` comes from that thread: ("connecting", None); ("asking",
+    pin) when the phone shows its person the code and asks; ("progress", (sent, total)) in bytes,
+    at most every PROGRESS_S; and last one of ("done", None) (every byte sent, and the phone
+    closed), ("declined", None) or ("failed", why). cancel() from any thread: the phone is told,
+    and it ends with ("failed", "cancelled")."""
+
+    def __init__(self, found: Found, paths: list[str], name: str, on_event: Callable[[str, object], None]):
+        super().__init__()
+        self.host, self.port = found.host, found.port
+        self.paths = list(paths)
+        self.name = name
+        self.on_event = on_event
+        self.cancelled = False
+        self.files: list[_Outgoing] = []
+        self.sending: _Outgoing | None = None  # the file under way
+        self.pin = ""
+        self.answered_paired_key = False
+        self.introduced = False
+        self.status: int | None = None  # the phone's answer
+        self.deadline: float | None = None  # by when the phone is to get to the next step…
+        self.late = ""  # …or this is why not
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="handset-quickshare-send", daemon=True).start()
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        self._wake()
+
+    def _tell(self, kind: str, value: object):
+        try:
+            self.on_event(kind, value)
+        except Exception:
+            debug("Quick Share: on_event failed:", traceback.format_exc())
+
+    def _run(self):
+        kind, value, tell = "failed", "something went wrong here", False
+        try:
+            missing = crypto_missing("sending to Android phones")
+            if missing:
+                raise _Over(missing)
+            self.files = self._files()
+            if self.cancelled:
+                raise _Over("cancelled")
+            self._tell("connecting", None)
+            self._connect()
+            self._handshake()
+            status = self._ask()
+            if status == REJECT:
+                kind, value = "declined", None
+            elif status != ACCEPT:
+                raise _Over(ANSWERS.get(status, "the phone didn't take them"))
+            else:
+                self._send_files()
+                self._finish()
+                kind, value = "done", None
+        except _Over as over:
+            value, tell = over.why, over.tell
+        except ProtocolError as error:
+            debug("Quick Share: protocol:", error)
+            value = "the phone sent something unexpected"
+        except OSError as error:
+            debug("Quick Share: connection:", error)
+            value = "the connection broke"
+        except Exception:
+            debug("Quick Share: failed:", traceback.format_exc())
+        finally:
+            if self.channel:
+                if tell:
+                    self._give_up()
+                self._try_send(disconnection())
+            self._close()
+        debug("Quick Share: sent" if kind == "done" else "Quick Share: not sent:", value or kind)
+        self._tell(kind, value)
+
+    def _tick(self):
+        """Between frames: cancel(), a silent phone, a step not taken in time, keep-alives."""
+        if self.cancelled:
+            raise _Over("cancelled", tell=True)
+        now = time.monotonic()
+        # While a file goes, a phone that's gone shows as a send that can't go out (SEND_S).
+        if now - self.heard > self.silent_s and not self.sending:
+            raise _Over("the phone stopped answering")
+        if self.deadline and now > self.deadline:
+            raise _Over(self.late, tell=True)
+        self._keep_alive()
+
+    def _files(self) -> list[_Outgoing]:
+        """The files, each regular and readable, or why not."""
+        if not self.paths:
+            raise _Over("nothing to send")
+        if len(self.paths) > MAX_FILES:
+            raise _Over(f"too many files at once (at most {MAX_FILES})")
+        files = []
+        for path in self.paths:
+            name = shown_name(path)
+            try:
+                info = os.stat(path)
+                if stat.S_ISREG(info.st_mode):
+                    open(path, "rb").close()
+            except OSError as error:
+                raise _Over(f"can't read {name} ({error.strerror or error})") from error
+            if stat.S_ISDIR(info.st_mode):
+                raise _Over(f"folders can't be sent ({name})")
+            if not stat.S_ISREG(info.st_mode):
+                raise _Over(f"only files can be sent ({name} isn't one)")
+            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            files.append(_Outgoing(path, name, info.st_size, mime))
+        return files
+
+    def _connect(self):
+        """Connected to the phone, waiting no longer than CONNECT_S (or a cancel)."""
+        try:
+            family, kind, protocol, _name, address = socket.getaddrinfo(self.host, self.port,
+                                                                        type=socket.SOCK_STREAM)[0]
+        except (OSError, IndexError) as error:
+            raise _Over("couldn't reach the phone") from error
+        sock = self.sock = socket.socket(family, kind, protocol)
+        sock.setblocking(False)
+        problem = sock.connect_ex(address)
+        if problem in (errno.EINPROGRESS, errno.EAGAIN):
+            self.selector.register(sock, selectors.EVENT_WRITE, "connect")
+            end = time.monotonic() + CONNECT_S
+            while not any(key.data == "connect" for key, _mask in self.selector.select(TICK_S)):
+                if self.cancelled:
+                    raise _Over("cancelled")
+                if time.monotonic() > end:
+                    raise _Over("the phone didn't answer")
+            self.selector.unregister(sock)
+            problem = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+        if problem:
+            debug("Quick Share: connecting:", os.strerror(problem))
+            raise _Over("the phone stopped receiving" if problem == errno.ECONNREFUSED else
+                        "couldn't reach the phone")
+        sock.setblocking(True)
+        self._attach(sock)
+
+    def _handshake(self):
+        """The connection request, UKEY2 as its client, and both sides' word that it's on."""
+        self.deadline, self.late = time.monotonic() + SETUP_S, "the phone didn't go on"
+        ukey2 = Ukey2Client()
+        self._send_raw(connection_request(new_endpoint_id(), self.name))
+        self._send_raw(ukey2.client_init)
+        keys = ukey2.finish(self._plain_frame())
+        self._send_raw(ukey2.client_finish)
+        self._send_raw(connection_response())
+        v1 = Fields(self._plain_frame()).message(2) or EMPTY
+        while v1.number(1) == KEEP_ALIVE:  # one may come first, in plain text
+            v1 = Fields(self._plain_frame()).message(2) or EMPTY
+        if v1.number(1) != CONNECTION_RESPONSE:
+            raise ProtocolError("no connection response after UKEY2")
+        if (v1.message(3) or EMPTY).number(3, CONNECTION_ACCEPTED) != CONNECTION_ACCEPTED:
+            raise _Over("the phone turned the connection down")
+        self.channel = Channel(keys)
+        self.pin = pin_code(keys.auth)
+        debug("Quick Share: connected to send; the code is", self.pin)
+
+    def _ask(self) -> int:
+        """The paired-key frames (as a device that knows nobody), the introduction once the phone's
+        came, then its answer."""
+        self._send_sharing(paired_key_encryption())
+        while self.status is None:
+            frame = self._next_frame()
+            if frame is not None:
+                self._take(frame)
+            if self.status is None:
+                self._tick()
+        self.deadline = None
+        return self.status
+
+    def _take(self, raw: bytes):
+        kind, v1 = self._open(raw)
+        if kind == DISCONNECTION:
+            raise _Lost("the phone cancelled")
+        if kind != PAYLOAD_TRANSFER:
+            return
+        transfer = v1.message(4) or EMPTY
+        header, chunk = transfer.message(2) or EMPTY, transfer.message(3) or EMPTY
+        packet = transfer.number(1, DATA)
+        if packet == CONTROL:
+            event = (transfer.message(4) or EMPTY).number(1)
+            ours = any(one.payload == header.number(1) for one in self.files)
+            if event in (PAYLOAD_ERROR, PAYLOAD_CANCELED) and ours:
+                raise _Over("the phone cancelled")
+        elif packet == DATA and header.number(2) == BYTES:
+            whole = self._bytes_chunk(header.number(1), header.number(3), chunk)
+            if whole is not None:
+                self._sharing_frame(whole)
+
+    def _sharing_frame(self, data: bytes):
+        kind, v1 = sharing_frame(data)
+        if kind == PAIRED_KEY_ENCRYPTION and not self.answered_paired_key:
+            self.answered_paired_key = True
+            self._send_sharing(paired_key_result())
+        elif kind == PAIRED_KEY_RESULT and not self.introduced:
+            self.introduced = True
+            self._send_sharing(introduction(self.files))
+            self.deadline, self.late = time.monotonic() + ASKING_S, "not answered in time"
+            self._tell("asking", self.pin)
+        elif kind == RESPONSE and self.introduced and self.status is None:
+            self.status = (v1.message(3) or EMPTY).number(1)
+            debug("Quick Share: the phone answered", self.status)
+        elif kind == CANCEL:
+            raise _Over("the phone cancelled")
+        else:
+            debug("Quick Share: ignored a sharing frame of type", kind)
+
+    def _send_files(self):
+        """Each file in chunks, then its empty last one; what the phone says meanwhile is heard."""
+        total, sent = sum(one.size for one in self.files), 0
+        self._tell("progress", (0, total))
+        told = time.monotonic()
+        for one in self.files:
+            self.sending = one
+            try:
+                file = open(one.path, "rb")
+            except OSError as error:
+                raise _Over(f"can't read {one.name} ({error.strerror or error})", tell=True) from error
+            with file:
+                while one.sent < one.size:
+                    try:
+                        body = file.read(min(CHUNK_BYTES, one.size - one.sent))
+                    except OSError as error:
+                        raise _Over(f"can't read {one.name} ({error.strerror or error})", tell=True) from error
+                    if not body:
+                        raise _Over(f"{one.name} got shorter while it was sent", tell=True)
+                    self._send(file_chunk(one, one.sent, body))
+                    one.sent += len(body)
+                    sent += len(body)
+                    self._heard()
+                    if time.monotonic() - told >= PROGRESS_S:
+                        self._tell("progress", (sent, total))
+                        told = time.monotonic()
+            self._send(file_chunk(one, one.size, None))
+            self.sending = None
+        self._tell("progress", (total, total))
+
+    def _heard(self):
+        """What the phone sent while this side was sending, without waiting; then the clock."""
+        while (frame := self._next_frame(0)) is not None:
+            self._take(frame)
+        self._tick()
+
+    def _finish(self):
+        """Once every byte went: the phone has FINISH_S to close (or say it goes)."""
+        self.heard = time.monotonic()  # it was reading till now
+        end = self.heard + FINISH_S
+        try:
+            while time.monotonic() < end:
+                frame = self._next_frame()
+                if frame is not None:
+                    self._take(frame)
+                self._tick()
+        except _Lost:
+            return
+        debug("Quick Share: the phone didn't close after the last byte")
+
+    def _give_up(self):
+        """The phone told this side stops: Quick Share's cancel, and Nearby Connections' for the file
+        under way."""
+        try:
+            self._send_sharing(sharing(CANCEL))
+            if self.sending:
+                self._send(payload_cancelled(self.sending))
+        except OSError:
+            pass
