@@ -30,15 +30,16 @@ entry:focus-within { outline: 2px solid var(--ada-ring); outline-offset: 2px; }
 window:backdrop *:focus-visible, window:backdrop entry:focus-within { outline-color: transparent; }
 
 /* ---- Window and bar: one sheet, no band and no line under it ---- */
-window.csd { border-radius: 16px; box-shadow: var(--ada-e3); }
-window.csd:backdrop { box-shadow: var(--ada-e2); }
+/* (the phone's window is the phone alone: no sheet, corners or shadow of its own) */
+window.csd:not(.handset-window) { border-radius: 16px; box-shadow: var(--ada-e3); }
+window.csd:not(.handset-window):backdrop { box-shadow: var(--ada-e2); }
 window.maximized, window.tiled, window.fullscreen { border-radius: 0; }
-headerbar { min-height: 52px; background: var(--ada-base); box-shadow: none; border: none; transition: background 160ms ease; }
+headerbar { min-height: 52px; background: var(--ada-ground); box-shadow: none; border: none; transition: background 160ms ease; }
 headerbar:backdrop, headerbar:backdrop label, headerbar:backdrop image { color: var(--ada-sub); }
 headerbar button, headerbar windowcontrols button { background: transparent; color: var(--ada-ink); padding: 0; min-width: 32px; }
 headerbar button:hover, headerbar windowcontrols button:hover { background: var(--ada-control-fill); }
 headerbar windowcontrols { margin-right: 8px; }
-toolbarview > .top-bar, toolbarview > .bottom-bar { box-shadow: none; border: none; background: var(--ada-base); }
+toolbarview > .top-bar, toolbarview > .bottom-bar { box-shadow: none; border: none; background: var(--ada-ground); }
 scrolledwindow.ada-page { background: var(--ada-ground); }
 .ada-page > viewport, .ada-page > viewport > * { background: transparent; }
 floating-sheet > sheet.background, bottom-sheet > sheet.background { background: var(--ada-raised); box-shadow: var(--ada-e3); border-radius: 16px; }

@@ -381,7 +381,7 @@ def variables(theme: str, seed_colour: str) -> str:
     adw = {
         "window-bg-color": p["base"], "window-fg-color": p["ink"], "view-bg-color": p["base"], "view-fg-color": p["ink"],
         "card-bg-color": p["tile"], "card-fg-color": p["ink"], "card-shade-color": clear,
-        "headerbar-bg-color": p["base"], "headerbar-fg-color": p["ink"], "headerbar-backdrop-color": p["base"],
+        "headerbar-bg-color": p["ground"], "headerbar-fg-color": p["ink"], "headerbar-backdrop-color": p["ground"],
         "headerbar-border-color": clear, "headerbar-shade-color": clear, "headerbar-darker-shade-color": clear,
         "sidebar-bg-color": p["canvas"], "sidebar-fg-color": p["ink"], "sidebar-backdrop-color": p["canvas"],
         "sidebar-border-color": clear, "sidebar-shade-color": clear,

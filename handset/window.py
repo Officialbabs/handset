@@ -125,12 +125,16 @@ window.handset-window.maximized, window.handset-window.fullscreen { background: 
                     transition: opacity 160ms ease-out; }
 .handset-controls.resting { opacity: 0.6; }
 .handset-controls separator { background: alpha(white, 0.14); margin: 6px 3px; min-width: 1px; }
-.handset-control { min-width: 24px; min-height: 22px; padding: 0; margin: 0 1px; border-radius: 999px;
-                   background: none; box-shadow: none; color: alpha(white, 0.72); -gtk-icon-size: 14px; }
-.handset-pill { min-width: 34px; min-height: 16px; -gtk-icon-size: 14px; }
-.handset-control:hover { background: alpha(white, 0.14); color: white; }
-.handset-control.close:hover { background: #e01b24; color: white; }
-.handset-control:checked { background: alpha(white, 0.24); color: white; }
+/* The controls under the phone keep their own small dark look over the app stylesheet's buttons
+   (look.css): hence window.handset-window in front, and the icon size set on the image itself. */
+window.handset-window button.handset-control { min-width: 24px; min-height: 22px; padding: 0; margin: 0 1px;
+                   border-radius: 999px; background: none; box-shadow: none; color: alpha(white, 0.72); }
+window.handset-window button.handset-control image { -gtk-icon-size: 14px; }
+window.handset-window button.handset-pill { min-width: 34px; min-height: 16px; }
+window.handset-window button.handset-control:hover { background: alpha(white, 0.14); color: white; }
+window.handset-window button.handset-control:active { background: alpha(white, 0.24); border-radius: 999px; }
+window.handset-window button.handset-control.close:hover { background: #e01b24; color: white; }
+window.handset-window button.handset-control:checked { background: alpha(white, 0.24); color: white; }
 """
 
 # The phone's buttons and the window's own, as shortcuts: (action, accelerators).

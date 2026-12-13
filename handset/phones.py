@@ -330,10 +330,18 @@ class PhonesWindow(Adw.ApplicationWindow):
         if state:
             icon, tip = BLUETOOTH[state]
             row.add_suffix(Gtk.Image(icon_name=icon, tooltip_text=tip))
-        if app.is_connected(phone.id):
+        connected = app.is_connected(phone.id)
+        if connected:
             show = Gtk.Button(valign=Gtk.Align.CENTER, label="Show", tooltip_text=f"Show {phone.name}")
             show.connect("clicked", lambda _b, p=phone.id: app.open_window(p))
             row.add_suffix(show)
+        # The row switches and opens a page: two targets, the switch and the rest of the row.
+        switch = Gtk.Switch(active=connected, valign=Gtk.Align.CENTER,
+                            tooltip_text="Connected" if connected else "Not connected")
+        switch.update_property([Gtk.AccessibleProperty.LABEL], [f"Connect {phone.name}"])
+        switch.connect("notify::active", lambda s, _p, p=phone.id:
+                       app.is_connected(p) != s.get_active() and app.choose_phone(p, connected=s.get_active()))
+        row.add_suffix(switch)
         row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
         row.connect("activated", lambda _r, p=phone.id: self.show_phone_page(p))
         return row
