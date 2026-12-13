@@ -68,13 +68,13 @@ iOS, and standard Bluetooth profiles.
 
 ### Guided setup
 
-The **+** button in Phones and Settings opens a step-by-step setup for a new phone. Each step
+The **+** button in Phones and settings opens a step-by-step setup for a new phone. Each step
 explains what to do on the phone and moves on as soon as the phone is ready.
 
 - **Android over USB:** enable Developer options and USB debugging, then approve the computer on the
   phone.
 - **Android over Wi-Fi**, in either of two ways:
-  - **Use Over Wi-Fi Too**, while the phone is connected by cable. This lasts until the phone
+  - **Use over Wi-Fi too**, while the phone is connected by cable. This lasts until the phone
     restarts. It finds the phone's Wi-Fi on whichever interface it's on (some phones on Android 17
     use `wlan1`, not `wlan0`). On Ada it's offered for a phone the system's phone service has no
     Wi-Fi for.
@@ -111,21 +111,22 @@ explains what to do on the phone and moves on as soon as the phone is ready.
 - **Per-phone Connected switch.** Turning it off suspends everything for that phone (window,
   notifications, clipboard and sound) until it's turned back on.
 
-### Phones and Settings window
+### Phones and settings window
 
 Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `handset --phones`.
 
-- **A card for each known phone**, showing:
+- **A row for each known phone**, showing:
   - how it's connected (USB, Wi-Fi or Bluetooth)
   - its battery level
-  - a **Connected** switch and a **Show** button
+  - a **Connected** switch, and a **Show** button while it's connected
+  - the rest of the row opens the phone's page
 - **A page for each phone**, with:
   - the Connected and Over Wi-Fi switches
   - battery level and charging state
   - the Android or iOS version
   - when it was last connected
   - its Bluetooth link
-  - Show, Apps, Play Sound Here and iPhone Bluetooth pairing
+  - Show, Apps, Play sound here and iPhone Bluetooth pairing
   - Forget
 - **System readiness panel:** shows whether each component is available: adb, scrcpy's server,
   usbmuxd, the iPhone helper, hardware video decoding and Bluetooth.
@@ -147,7 +148,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
   - **The cutout drawn where it is,** turning with the screen; an Android app's own screen has none.
 - **Moving:** drag the options pill (or round it), or drag with the middle mouse button. The phone
   itself never moves the window: drags and double taps on it are the phone's.
-- **Full screen:** F11 or the pill's Full Screen button. The phone sits on black, as large as the
+- **Full screen:** F11 or the pill's Full screen button. The phone sits on black, as large as the
   screen allows, with no rim, and its pill floats over the top of the screen while the pointer is
   near it (it fades a moment after the pointer leaves). A maximized window (a double-click round
   the pill) is on black too.
@@ -162,7 +163,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 - **Remembered sizes:** each phone's window reopens at its last size. App windows share one size:
   the last size given to any of them, starting at 90% of the screen's height.
 - **Click to wake:** clicking a sleeping phone's window wakes the phone.
-- **Phone screen off (Android):** the brightness button in the options pill, Phone Screen Off in the
+- **Phone screen off (Android):** the brightness button in the options pill, Phone screen off in the
   phone's menu, or **Ctrl+Shift+O** turns the phone's own display off while the window keeps showing and
   controlling it, through scrcpy's server (Android's display control).
   - **Sleeps as ever:** the phone keeps its own screen-off time. Using it from the window counts as
@@ -269,6 +270,10 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 - **Every app in the phone's app drawer** appears in desktop search and the app grid, under its own
   icon, named "‹App› (‹Phone name›)".
 - **Each app opens in its own window**, with its own dock icon, separate from Handset's.
+- **In Handset's own search results** too, ahead of the phone's files: typing an app's name finds
+  it wherever the desktop shows results from apps, and the desktop's switch for Handset turns them
+  on and off with the files. Where the desktop already lists phone apps as you type, Handset leaves
+  them to it, so none shows twice.
 - **Pinning:** apps can be pinned to the dock like any desktop app.
 - **When the phone disconnects,** its apps leave search and the app grid: at once when it's
   switched off in Handset, after 10 minutes when it drops off by itself (a moment off Wi-Fi
@@ -352,7 +357,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 - **Active only while the iPhone is also connected** by cable or Wi-Fi. The Bluetooth link is
   released one minute after that connection ends, and taken up again when it returns.
 
-Notifications can be switched off in Phones and Settings.
+Notifications can be switched off in Phones and settings.
 
 ---
 
@@ -453,7 +458,7 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
 - **For anyone's phone:** AirDrop to iPhones (and iPads and Macs), Quick Share to Android phones,
   with no setting up. The other person accepts on their phone. Phones set up with Handset take files
   dropped on their window without asking, and faster.
-- **Send to Nearby Phone** in Handset's launcher menu or main window, or `handset --send FILE…`. Files
+- **Send to a nearby phone** in Handset's launcher menu or main window, or `handset --send FILE…`. Files
   can also be dropped on the window, or chosen with Choose…. Folders aren't sent.
 - **The window lists the phones that answer** while it's open, each with AirDrop or Quick Share under
   its name. Phones that stop answering leave the list. iPhones answer with AirDrop set to Everyone for
@@ -474,7 +479,7 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
 
 ### Receiving from nearby phones
 
-- **On request, for ten minutes:** **Receive from Nearby Phones** in Handset's launcher menu, or
+- **On request, for ten minutes:** **Receive from nearby phones** in Handset's launcher menu, or
   `handset --receive`. A notification says how long the computer stays visible, with Stop to end it
   early. The background service does the receiving, so no window needs to be open.
 - **The computer's name** is its pretty host name if one is set, otherwise "Name’s Laptop" (or
@@ -498,7 +503,7 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
 
 ## 10. Audio and calls
 
-**Play Sound Here** (the phone's menu or its page) plays the phone's audio on the computer instead
+**Play sound here** (the phone's menu or its page) plays the phone's audio on the computer instead
 of the phone.
 
 - **Remembered for each phone,** and restored when the phone's window opens again.
@@ -580,7 +585,7 @@ devices:
   the page when another of its sounds starts, while its own plays on. The phones then wait until
   that track would be over, counted from where it was, and come back once it is.
 
-This can be switched off in Phones and Settings.
+This can be switched off in Phones and settings.
 
 ---
 
@@ -614,7 +619,7 @@ Three features overlap. With both apps running, keep one of each:
 
 | Overlap | Handset | KDE Connect |
 |---|---|---|
-| Notifications | Notifications switch in Phones and Settings | Notification sync in the phone app |
+| Notifications | Notifications switch in Phones and settings | Notification sync in the phone app |
 | Clipboard | Always on while the phone is connected | Clipboard plugin |
 | Phone media in the desktop's media controls | Always on | Multimedia plugin |
 
@@ -626,14 +631,14 @@ Three features overlap. With both apps running, keep one of each:
 
 | Setting | Where | Default |
 |---|---|---|
-| Notifications | Phones and Settings (`phone_notifications`) | On |
-| One Thing Playing at a Time | Phones and Settings (`auto_pause`) | On |
-| Opened Apps in Windows of Their Own | Phones and Settings (`pop_out_apps`) | On |
-| Phone Files in the File Manager | Phones and Settings (`phone_files`) | On |
-| Start at Sign-In | Phones and Settings | On |
+| Notifications | Phones and settings (`phone_notifications`) | On |
+| One thing playing at a time | Phones and settings (`auto_pause`) | On |
+| Opened apps in windows of their own | Phones and settings (`pop_out_apps`) | On |
+| Phone files in the file manager | Phones and settings (`phone_files`) | On |
+| Start at sign-in | Phones and settings | On |
 | Connected | Each phone's page | On |
 | Over Wi-Fi | Each phone's page | On |
-| Play Sound Here | Each phone's page, or the phone's menu | Off |
+| Play sound here | Each phone's page, or the phone's menu | Off |
 
 Settings are stored in `~/.config/handset/settings.json`.
 
@@ -652,7 +657,7 @@ Settings are stored in `~/.config/handset/settings.json`.
 | Ctrl+Shift+N | New window for another phone |
 | Ctrl+Shift+S, Print | Screenshot |
 | Ctrl+Shift+O | Phone screen off or on (Android) |
-| Ctrl+, | Phones and Settings |
+| Ctrl+, | Phones and settings |
 | Ctrl+W | Close the window |
 | Ctrl+F (in Phone Files) | Search |
 
@@ -660,8 +665,8 @@ Settings are stored in `~/.config/handset/settings.json`.
 
 | Command | Action |
 |---|---|
-| `handset` | Open Phones and Settings |
-| `handset --phones` | Open Phones and Settings |
+| `handset` | Open Phones and settings |
+| `handset --phones` | Open Phones and settings |
 | `handset --phone NAME` | Open that phone's window |
 | `handset --phone ID --app APP` | Open one of the phone's apps in its own window |
 | `handset --new-window` | Open a window for a phone that has none |
@@ -790,7 +795,7 @@ simulated iPhone helper and a simulated phone service, with no hardware required
 python3 -m unittest discover -s tests -t .
 ```
 
-iPhone notifications over Bluetooth and Play Sound Here on iPhone have been verified end to end on
+iPhone notifications over Bluetooth and Play sound here on iPhone have been verified end to end on
 this configuration. So has receiving from nearby phones: a photo by AirDrop from an iPhone
 (Owly 0.5.0, in shared mode) and a 64 MB file by Quick Share from an
 Android phone, at about 20 MB/s over Wi-Fi, each accepted from the notification. Sending too: a 51 MB
@@ -840,5 +845,5 @@ live setup on the test platform:
 
 - **Ada taking turns** with input from Handset's window. Ada pausing for the user's touches is
   designed to cover Handset's touches too.
-- **Working alongside KDE Connect:** "One Thing Playing at a Time" leaving KDE Connect's players
+- **Working alongside KDE Connect:** "One thing playing at a time" leaving KDE Connect's players
   alone has been checked against a simulated player, not a running KDE Connect.

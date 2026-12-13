@@ -3,7 +3,7 @@ own "Everyone" modes last), this computer shows up in an iPhone's AirDrop (airdr
 Owly) and in an Android phone's Quick Share (quickshare.py). Each offer is asked about in a
 notification, Accept or Decline, and what's accepted goes to Downloads, under names not taken.
 
-`handset --receive` (or the launcher's Receive from Nearby Phones) asks the running sync for it;
+`handset --receive` (or the launcher's Receive from nearby phones) asks the running sync for it;
 a notification says how long it lasts and stops it early.
 """
 

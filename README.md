@@ -84,24 +84,24 @@ Android and iOS versions, and graphics hardware haven't been tested yet. The
 
 ## Phones and settings
 
-Launching Handset opens **Phones and Settings**. It also opens from the phone's menu, with Ctrl+,
+Launching Handset opens **Phones and settings**. It also opens from the phone's menu, with Ctrl+,
 or with `handset --phones`. It shows:
 
-- **A card for each known phone:** how it's connected, its battery, a Bluetooth mark when it's
-  connected that way, a **Connected** switch and a **Show** button.
+- **A row for each known phone:** how it's connected, its battery, a Bluetooth mark when it's
+  connected that way, a **Connected** switch, and a **Show** button while it's connected.
 - **Handset's settings:** notifications, one thing playing at a time, opened apps in their own
   windows, and starting at sign-in.
 - **What the computer provides for the phones:** adb, scrcpy's server, usbmuxd, the iPhone
   helper, hardware video decoding and Bluetooth.
 
-Clicking a phone's card opens its page:
+Clicking the rest of a phone's row opens its page:
 
 - **Connected:** when it's off, Handset leaves the phone alone (no window, notifications, clipboard
   or sound) until it's turned back on.
 - **Over Wi-Fi:** when it's off, the phone is used by cable only.
 - **Details:** the battery, the Android or iOS version, when it was last connected, and its
   Bluetooth link.
-- **Actions:** Show, the phone's apps, Play Sound Here, iPhone Bluetooth pairing, and Forget.
+- **Actions:** Show, the phone's apps, Play sound here, iPhone Bluetooth pairing, and Forget.
 
 **Each phone is also an app of its own.** It's listed under the phone's name in search and the app
 menu, with a plain phone or Android robot icon. Its window has its own dock icon, so it can be
@@ -112,12 +112,12 @@ pinned and opened on its own.
 On Ada, phones come from the system's phone service. On other desktops, Handset finds phones
 itself: Android phones through adb (by cable or Wi-Fi) and iPhones through usbmuxd. Known phones
 are kept in `~/.config/handset/phones.json`, so they stay listed while they're away. The **+**
-button in Phones and Settings adds one:
+button in Phones and settings adds one:
 
 - **An Android phone by cable:** turn on Developer options and USB debugging, then allow the
   computer on the phone. A phone adb can't open ("no permissions") needs the Android udev rules.
 - **An Android phone over Wi-Fi**, in either of two ways:
-  - **Use Over Wi-Fi Too** on the phone's page while it's plugged in. adb stays on Wi-Fi until the
+  - **Use over Wi-Fi too** on the phone's page while it's plugged in. adb stays on Wi-Fi until the
     phone restarts. It finds the phone's Wi-Fi on whichever interface it uses (some phones on Android
     17 have it on `wlan1`). On Ada it's offered for a phone the system's phone service has no Wi-Fi
     for.
@@ -143,7 +143,7 @@ The window is the phone's screen as the phone has it: its rounded corners, and i
 hole or Dynamic Island where it has one (an Android phone says its shape; an iPhone's comes from its
 model), in a hairline of light glass. There's no title bar: the small pill above the phone is
 the window's. Drag it to move the window; click it and it opens into a row of its options (a
-screenshot, Phone Screen Off on Android, the phone's menu, Full Screen, Minimize and Close), or,
+screenshot, Phone screen off on Android, the phone's menu, Full screen, Minimize and Close), or,
 when the window is too narrow for the row, into a list over the phone. Right-clicking round it
 opens the phone's menu too. Drag any of the phone's corners to resize the window. Everything on
 the phone's screen is the phone's: drags, double taps and long presses go to it.
@@ -172,7 +172,7 @@ button, leaves it. A maximized window is on black too.
 - **Screenshots:** the camera button in the options pill, Ctrl+Shift+S or Print saves the phone's
   screen at its native resolution to Pictures › Screenshots and copies it to the clipboard. The
   capture is taken on the phone itself; an app's window captures that app's screen.
-- **Phone screen off (Android):** the brightness button in the options pill, Phone Screen Off in its menu,
+- **Phone screen off (Android):** the brightness button in the options pill, Phone screen off in its menu,
   or Ctrl+Shift+O turns the phone's own screen off while its window keeps showing and working it.
   The phone keeps its own screen-off time: using it from the window keeps it awake, and left alone
   it goes to sleep.
@@ -193,7 +193,7 @@ button, leaves it. A maximized window is on black too.
   Ada is doing and a ring goes round the screen. Ada waits while the phone is in use. Touches from
   the window are designed to count for this as a finger's do, but that hasn't yet been checked on
   a real phone.
-- **More than one phone:** each phone has a window of its own. Ctrl+Shift+N (or New Window on
+- **More than one phone:** each phone has a window of its own. Ctrl+Shift+N (or New window on
   Handset's icon) opens one for a phone no window shows yet, and Ctrl+P switches a window between
   phones, as does picking one on the page shown while one isn't connected.
   `handset --phone "‹phone name›"` opens a particular phone's window. Each window reopens at the
@@ -206,13 +206,15 @@ While a phone is connected, every app in its app drawer appears in desktop searc
 computer's apps, with its own icon and a name such as "WhatsApp (‹phone name›)".
 - **Each app opens in its own window**, under its own dock icon (not Handset's), and can be pinned
   like any app.
+- **Handset's search results** list the apps too, ahead of the phone's files, so they're found
+  wherever the desktop shows results from apps (and switched with them).
 - **When the phone disconnects,** its apps go with it, except pinned ones. Opening a pinned app
   then waits for the phone.
 - **A small background service keeps the list up to date** (`handset --sync`, started at sign-in
   and by Handset). It reads each icon once, keeps it in `~/.cache/handset/apps`, and reads it again
   only when the app updates.
 
-**Phone Apps…** in the phone's menu (or Ctrl+Shift+A) lists the phone's apps, to open or pin one.
+**Phone apps…** in the phone's menu (or Ctrl+Shift+A) lists the phone's apps, to open or pin one.
 An app's window is its phone too (an Android app's screen of its own, without the phone's cutout),
 with the phone button first among its options (it opens the whole phone).
 
@@ -274,7 +276,7 @@ How each phone sends them:
     the phone's media leaves the media controls. Handset takes the link up again when the phone is
     back.
 
-To turn notifications off, use the Notifications switch in Phones and Settings, or set
+To turn notifications off, use the Notifications switch in Phones and settings, or set
 `"phone_notifications": false` in `~/.config/handset/settings.json`.
 
 ## Clipboard and files
@@ -316,7 +318,7 @@ To turn notifications off, use the Notifications switch in Phones and Settings, 
     apps that share their files.
   - A file is fetched in full when it's opened, and kept for a day. A file written there is sent to
     the phone when it's closed.
-  - **Open in Files** on a phone's page opens it. Phone Files in the File Manager turns it off.
+  - **Open in Files** on a phone's page opens it. Phone files in the file manager turns it off.
 - **Phone files in desktop search:** typing a file's name in the launcher shows matching files and
   folders from connected phones, under Handset, each with its phone and folder. Choosing one opens
   it in its default app, from the phone's folder.
@@ -326,7 +328,7 @@ To turn notifications off, use the Notifications switch in Phones and Settings, 
     iPhone's is walked by the helper.
   - Hidden files and Android apps' private data are left out.
   - The background service answers through GNOME's search provider interface while it runs.
-- **Phone Files…** (in the phone's menu, or Ctrl+Shift+F) browses a phone's files. From there you
+- **Phone files…** (in the phone's menu, or Ctrl+Shift+F) browses a phone's files. From there you
   can save a file to Downloads, open one with the computer's apps, or send files into the folder
   being viewed.
   - **Search** (Ctrl+F, or just type) filters the folder at once, then searches its subfolders.
@@ -345,11 +347,11 @@ Files with anyone's phone nearby, including phones that aren't set up with Hands
 iPhones and Quick Share with Android phones. The person on the other side accepts each share, as
 with any AirDrop or Quick Share. A phone set up with Handset doesn't ask: drop files on its window.
 
-**Send to Nearby Phone** (in Handset's launcher menu or its main window) or `handset --send FILE…`
+**Send to a nearby phone** (in Handset's launcher menu or its main window) or `handset --send FILE…`
 opens a window listing the phones nearby. Pick one to send the files to it. Its row shows the code
 Quick Share asks the other person to check, then the progress, then whether the files were sent.
 
-**Receive from Nearby Phones** (in Handset's launcher menu or its main window) or `handset --receive`
+**Receive from nearby phones** (in Handset's launcher menu or its main window) or `handset --receive`
 lists this computer in nearby phones' share sheets for ten minutes, under its name (its pretty host
 name, or "Name’s Laptop").
 
@@ -380,7 +382,7 @@ name, or "Name’s Laptop").
 
 ## Phone audio on the computer
 
-**Play Sound Here** (in a phone window's menu) plays the phone's audio on the computer
+**Play sound here** (in a phone window's menu) plays the phone's audio on the computer
 instead of the phone, until it's switched off. The choice is remembered and comes back with the
 phone's window. If the audio can't come through at the moment (the phone is out of reach, say),
 Handset keeps trying until it can.
@@ -442,7 +444,7 @@ Handset and KDE Connect do different jobs and run side by side.
 
 A few things both apps do, so with both on they happen twice. Keep one of each:
 
-- **Notifications:** Handset's Notifications switch (in Phones and Settings), or Notification sync
+- **Notifications:** Handset's Notifications switch (in Phones and settings), or Notification sync
   in KDE Connect's app on the phone.
 - **The clipboard:** either one shares it. KDE Connect's is its Clipboard plugin.
 - **What the phone plays** shows twice in the desktop's media controls. KDE Connect's comes from its

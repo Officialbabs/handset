@@ -4,7 +4,7 @@ phones by Quick Share (quickshare.py). Phones set up with Handset get files with
 
 A window lists the phones that answer while it's open, each a row: picking one sends the files
 to it, and the row says how it goes (the code Quick Share shows, the progress, sent or not).
-`handset --send FILE…`, Send to Nearby Phone in a file manager's Open With, or the Phones window.
+`handset --send FILE…`, Send to a nearby phone in a file manager's Open With, or the Phones window.
 """
 
 from __future__ import annotations

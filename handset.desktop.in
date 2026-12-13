@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Handset
-GenericName=Phone Mirror
+GenericName=Phone mirror
 Comment=Your phone's screen in a window, shared with Ada
 Exec=@EXEC@
 Icon=io.github.Officialbabs.Handset
@@ -20,21 +20,21 @@ X-Ada-ControlCenter-State=handset.on
 X-Ada-ControlCenter-Name=Handset
 
 [Desktop Action new-window]
-Name=New Window
+Name=New window
 Exec=@EXEC@ --new-window
 
 [Desktop Action send]
-Name=Send to Nearby Phone
+Name=Send to a nearby phone
 Exec=@EXEC@ --send
 
 [Desktop Action receive]
-Name=Receive from Nearby Phones
+Name=Receive from nearby phones
 Exec=@EXEC@ --receive
 
 [Desktop Action phones]
-Name=Phones and Settings
+Name=Phones and settings
 Exec=@EXEC@ --phones
 
 [Desktop Action off]
-Name=Turn Off
+Name=Turn off
 Exec=@EXEC@ --off
