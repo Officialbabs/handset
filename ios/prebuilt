@@ -3,4 +3,4 @@
 # its SHA-256 here, where the computer's C library is at least glibc LEAST. Any other machine or
 # source builds it.
 # MACHINE SOURCE SHA256 LEAST URL
-x86_64 c987d4d3351fd0beaa7e02a23a5db1768cda673b9b354770a0ae72048360fd91 312a00c4927e2831dae3ec3a76ce6af228374cadcf470b3ffd24a75eddc772b9 2.34 https://github.com/Officialbabs/handset/releases/download/v0.2.0/handset-ios-x86_64-linux
+x86_64 b8d9794d5823044e4149f4e86c8d26e830557148a02a5afed36b06d97a228c19 0d2cbc4ca138dc38bc68c0a9e60fdb3aa86d74816344670a13eb3a5b41e72617 2.34 https://github.com/Officialbabs/handset/releases/download/v0.3.0/handset-ios-x86_64-linux
