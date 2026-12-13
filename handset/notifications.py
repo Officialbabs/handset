@@ -257,9 +257,15 @@ class Desk:
         hints = {"urgency": GLib.Variant("y", 2 if note.urgent else 1)}
         if app:
             hints["desktop-entry"] = GLib.Variant("s", app.id)
-        if icons:
-            hints["image-path"] = GLib.Variant("s", icons[0])
+        # The app's icon goes as the notification's icon, never as its picture (image-path): a desk
+        # draws a picture as the sender's, with the app's icon small at its corner.
         replaces = self.ids.get((note.phone_id, note.key), 0)
+        earlier = self.notes.get(replaces)
+        if earlier and earlier.app != note.app:
+            # An iPhone numbers its notifications afresh when it connects again, so a number can
+            # come back for another app: that one is a new notification, and the old one goes.
+            self.close(note.phone_id, note.key)
+            replaces = 0
         summary = note.title or name
         body = GLib.markup_escape_text(note.text if note.title else "")
         try:

@@ -143,5 +143,67 @@ class AndroidFollowTest(unittest.TestCase):
             follower.stop()
 
 
+class FakeBus:
+    """The desk's notification service, as far as Desk uses it."""
+
+    def __init__(self):
+        self.calls = []
+
+    def signal_subscribe(self, *args):
+        return 1
+
+    def call_sync(self, _name, _path, _interface, method, parameters, *_rest):
+        self.calls.append((method, parameters.unpack()))
+        return GLib.Variant("(u)", (len(self.calls),))
+
+    def call(self, _name, _path, _interface, method, parameters, *_rest):
+        self.calls.append((method, parameters.unpack()))
+
+
+class DeskTest(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from handset import notifications
+
+        self.bus = FakeBus()
+        patches = [mock.patch.object(notifications.Gio, "bus_get_sync", lambda _kind: self.bus),
+                   mock.patch.object(notifications.apps, "find", lambda _phone, app: SimpleNamespace(
+                       id=f"io.example.App.{app}", name=app.rpartition(".")[2].title())),
+                   mock.patch.object(notifications.apps, "named_icon", lambda _phone, app: f"/icons/{app}.png")]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.desk = notifications.Desk()
+
+    def posted(self):
+        return [args for method, args in self.bus.calls if method == "Notify"]
+
+    def test_the_same_notification_again_replaces_it(self):
+        from handset.notifications import Note
+
+        self.desk.show(Note("phone", "7", "com.example.chat", "Sam", "Hi"), "Phone")
+        self.desk.show(Note("phone", "7", "com.example.chat", "Sam", "Hi again"), "Phone")
+        first, second = self.posted()
+        self.assertEqual(second[1], 1)  # replaces the first
+
+    def test_a_number_back_for_another_app_is_a_new_notification(self):
+        from handset.notifications import Note
+
+        self.desk.show(Note("phone", "7", "com.example.chat", "Sam", "Hi"), "Phone")
+        self.desk.show(Note("phone", "7", "com.example.bank", "Payment", "Received"), "Phone")
+        self.assertIn(("CloseNotification", (1,)), self.bus.calls)
+        self.assertEqual(self.posted()[1][1], 0)  # replaces nothing
+
+    def test_the_apps_icon_and_entry_not_a_picture(self):
+        from handset.notifications import Note
+
+        self.desk.show(Note("phone", "7", "com.example.chat", "Sam", "Hi"), "Phone")
+        name, _replaces, icon, _title, _text, _actions, hints, _timeout = self.posted()[0]
+        self.assertEqual((name, icon), ("Chat (Phone)", "/icons/com.example.chat.png"))
+        self.assertEqual(hints["desktop-entry"], "io.example.App.com.example.chat")
+        self.assertNotIn("image-path", hints)
+
+
 if __name__ == "__main__":
     unittest.main()
