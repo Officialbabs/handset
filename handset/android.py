@@ -2119,7 +2119,7 @@ def free_name(serial: str, folder: str, name: str) -> str:
 
 # A file this big or more goes to a phone on Wi-Fi as one plain stream straight to it (stream_to_phone),
 # the way LocalSend sends: adb's own copy reached a fifth of the link's speed (16.5 against 79.7 MB/s
-# to a Pixel 7 on 5 GHz Wi-Fi, 13 Dec 2026). Smaller ones aren't worth setting a stream up for.
+# to a phone on 5 GHz Wi-Fi, 13 Dec 2026). Smaller ones aren't worth setting a stream up for.
 STREAM_FROM = 4 * 1024 * 1024
 # The phone has this long to call back once it's asked to, and a stream this long without a byte.
 CALL_BACK_S, STREAM_IDLE_S = 10, 30
@@ -2247,7 +2247,7 @@ _to_learn_lock = threading.Lock()
 def learn_later(serial: str, target: str):
     """The phone's media index learns `target`, so its apps (Photos, a music app) show it: in
     the background, as MediaProvider's scan_file is a Java tool the phone starts each time, about
-    a second (Pixel 7, 13 Dec 2026), longer than a 64 MB file's own trip over Wi-Fi. One at a time
+    a second (13 Dec 2026), longer than a 64 MB file's own trip over Wi-Fi. One at a time
     per phone, in order; a path already waiting isn't asked twice."""
     with _to_learn_lock:
         waiting = _to_learn.get(serial)

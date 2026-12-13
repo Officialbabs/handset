@@ -118,8 +118,8 @@ button in Phones and Settings adds one:
   computer on the phone. A phone adb can't open ("no permissions") needs the Android udev rules.
 - **An Android phone over Wi-Fi**, in either of two ways:
   - **Use Over Wi-Fi Too** on the phone's page while it's plugged in. adb stays on Wi-Fi until the
-    phone restarts. It finds the phone's Wi-Fi on whichever interface it uses (a Pixel 7 on Android
-    17 has it on `wlan1`). On Ada it's offered for a phone the system's phone service has no Wi-Fi
+    phone restarts. It finds the phone's Wi-Fi on whichever interface it uses (some phones on Android
+    17 have it on `wlan1`). On Ada it's offered for a phone the system's phone service has no Wi-Fi
     for.
   - If adb loses it, Handset connects it again where it was last: at once when you open its window
     or one of its apps or search its files, and in the background when the phone announces itself
@@ -359,7 +359,7 @@ name, or "Name’s Laptop").
   and can send with AirDrop set to Everyone for 10 Minutes, and its screen on.
 - **Android, by Quick Share,** over the same Wi-Fi network. The phone shows up and can send with
   Quick Share's visibility set to Everyone, and its screen on.
-- **Speed:** Quick Share runs at Wi-Fi speed (about 43 MB/s to a Pixel 7). AirDrop through Owly is
+- **Speed:** Quick Share runs at Wi-Fi speed (about 43 MB/s in testing). AirDrop through Owly is
   much slower (about 0.6 MB/s on the test computer), so it's best for photos and documents.
 - **Each offer received is a notification** with Accept and Decline. Answer an AirDrop offer within about
   13 seconds, because the iPhone gives up at 15. Unanswered offers are declined.
@@ -390,8 +390,8 @@ Handset keeps trying until it can.
 ## The phone's camera as a webcam
 
 **Use Camera as Webcam** (in a phone window's menu: Off, Back Camera or Front Camera) makes an
-Android phone's camera (Android 12 and later) a camera of the computer, named for the phone
-("Pixel 7 camera"), for video calls and camera apps. It's offered through PipeWire, so browsers
+Android phone's camera (Android 12 and later) a camera of the computer, named for the phone,
+for video calls and camera apps. It's offered through PipeWire, so browsers
 based on Firefox, OBS and GNOME's Camera list it; apps that only open V4L2 cameras (Zoom, Chrome
 as it comes) list it when started through `pw-v4l2`. The phone's camera runs only while an app is
 watching, and goes off 20 seconds after; it carries on when the phone's window closes, until it's

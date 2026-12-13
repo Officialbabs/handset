@@ -75,8 +75,8 @@ explains what to do on the phone and moves on as soon as the phone is ready.
   phone.
 - **Android over Wi-Fi**, in either of two ways:
   - **Use Over Wi-Fi Too**, while the phone is connected by cable. This lasts until the phone
-    restarts. It finds the phone's Wi-Fi on whichever interface it's on (a Pixel 7 on Android 17
-    uses `wlan1`, not `wlan0`). On Ada it's offered for a phone the system's phone service has no
+    restarts. It finds the phone's Wi-Fi on whichever interface it's on (some phones on Android 17
+    use `wlan1`, not `wlan0`). On Ada it's offered for a phone the system's phone service has no
     Wi-Fi for.
   - **Connected when wanted.** Handset remembers where it found each phone on Wi-Fi. When adb has
     lost it, opening its window or one of its apps, or searching its files, connects it there at
@@ -444,7 +444,7 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
 - **Search:** typing (or Ctrl+F) filters the current folder at once, then searches its subfolders.
 - **Transport:** Android over adb; iPhone through Apple's file services (AFC and house arrest).
 - **Big files go fast:** to an Android phone on plain Wi-Fi (`adb tcpip`), a file of 4 MB or more
-  goes as one direct stream, the way LocalSend sends (about 55 MB/s against adb's 16 on a Pixel 7);
+  goes as one direct stream, the way LocalSend sends (about 55 MB/s against adb's 16 in testing);
   over wireless debugging's encrypted link, or if the stream can't start, adb copies it. An
   iPhone's big files go on two connections at once (about 18 MB/s against 10 each way).
 
@@ -506,7 +506,7 @@ of the phone.
 ### The phone's camera as a webcam
 
 **Use Camera as Webcam** (the phone's menu: Off, Back Camera or Front Camera) makes an Android
-phone's camera a camera of this computer, named for the phone ("Pixel 7 camera"), for video calls
+phone's camera a camera of this computer, named for the phone, for video calls
 and camera apps.
 
 - **Offered through PipeWire,** beside the computer's own camera. Apps that open cameras through
@@ -783,11 +783,11 @@ python3 -m unittest discover -s tests -t .
 ```
 
 iPhone notifications over Bluetooth and Play Sound Here on iPhone have been verified end to end on
-this configuration. So has receiving from nearby phones: a photo by AirDrop from an iPhone 12
-(Owly 0.5.0, Realtek RTL8852BE Wi-Fi in shared mode) and a 64 MB file by Quick Share from a
-Pixel 7, at about 20 MB/s over Wi-Fi, each accepted from the notification. Sending too: a 51 MB
-video and a photo by Quick Share to the Pixel 7 at about 43 MB/s, arriving byte for byte, and the
-same by AirDrop to the iPhone 12 at about 0.6 MB/s. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
+this configuration. So has receiving from nearby phones: a photo by AirDrop from an iPhone
+(Owly 0.5.0, in shared mode) and a 64 MB file by Quick Share from an
+Android phone, at about 20 MB/s over Wi-Fi, each accepted from the notification. Sending too: a 51 MB
+video and a photo by Quick Share to the Android phone at about 43 MB/s, arriving byte for byte, and the
+same by AirDrop to the iPhone at about 0.6 MB/s. Other desktops (GNOME, KDE Plasma), other Android and iOS versions, and other
 graphics hardware haven't been tested yet.
 
 ---

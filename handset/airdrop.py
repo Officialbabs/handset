@@ -10,7 +10,7 @@ spec, ASK-2), so an answer later than ANSWER_S is never sent: a late "y" would b
 answer to the next request. Both commands end with Handset (setpriv --pdeathsig), so the radio is
 always given back.
 
-Tested with Owly 0.5.0 and an iPhone 12 on a Realtek RTL8852BE-VT in shared mode (13 Dec 2026): a
+Tested with Owly 0.5.0 and an iPhone in shared mode (13 Dec 2026): a
 2.1 MB photo came in a few seconds. An iPhone lists this computer only with its AirDrop set to
 Everyone for 10 Minutes.
 """

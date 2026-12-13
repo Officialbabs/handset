@@ -232,7 +232,7 @@ def set_hidden(phone_id: str, app: str, hidden: bool) -> bool:
 
 
 # ---- The phones' own entries -------------------------------------------------------------------
-# Each phone has an entry too ("Pixel 7"), opening its window: its window carries the entry's id,
+# Each phone has an entry too (the phone's name), opening its window: its window carries the entry's id,
 # so the dock shows each phone under its own icon, to pin and open on its own.
 
 def phone_app_id(phone_id: str) -> str:
