@@ -354,6 +354,17 @@ class NearbyTest(unittest.TestCase):
         self.assertEqual(buttons, ["accept", "decline"])
         self.notes.press(asked[0], "accept")
         self.assertEqual(offer.answers, ["accept"])
+        self.assertIn(asked[0], self.notes.closed)  # it stays on screen otherwise (resident)
+
+    def test_a_declined_offer_goes_from_the_screen(self):
+        self.near.show(600)
+        offer = FakeOffer(sender="Jane’s iPhone")
+        self.near.offered("airdrop", offer)
+        turn()
+        asked = self.notes.find("AirDrop")
+        self.notes.press(asked[0], "decline")
+        self.assertEqual(offer.answers, ["decline"])
+        self.assertEqual(self.notes.closed, [asked[0]])
 
     def test_unanswered_is_no(self):
         nearby.ASK_S["airdrop"] = 1

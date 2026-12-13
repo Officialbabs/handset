@@ -255,6 +255,9 @@ class Nearby:
                 offer.accept()
             else:
                 offer.decline()
+            # A resident notification stays after its button is pressed until its sender closes it.
+            if action != "closed":
+                self._close(number)
 
         number = self.notifier.show("AirDrop" if kind == "airdrop" else "Quick Share", body,
                                     [("accept", "Accept"), ("decline", "Decline")], answered, urgent=True)
