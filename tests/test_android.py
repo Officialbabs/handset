@@ -2,6 +2,7 @@
 asks uinput and `input` for, and the live video and touchscreen against a stand-in adb."""
 
 import json
+import socket
 import struct
 import os
 import tempfile
@@ -169,7 +170,10 @@ class ScrcpyServerTest(unittest.TestCase):
                     file.write('#!/bin/sh\n[ "$2" = scrcpy ] && echo "scrcpy 3.3.4-1"\n')
                 os.chmod(os.path.join(tmp, "pacman"), 0o755)
                 os.environ["PATH"] = tmp
-                self.assertEqual(android.scrcpy_server(), (android.SCRCPY_SERVER, "3.3.4"))
+                self.assertIsNone(android.scrcpy_server())  # another version's stream isn't Handset's
+                with open(os.path.join(tmp, "pacman"), "w") as file:
+                    file.write(f'#!/bin/sh\n[ "$2" = scrcpy ] && echo "scrcpy {android.SCRCPY_VERSION}-1"\n')
+                self.assertEqual(android.scrcpy_server(), (android.SCRCPY_SERVER, android.SCRCPY_VERSION))
                 self.assertIsNone(android.package_version("something-else"))
                 # Handset's own, of the version it's made for, whatever the package is.
                 open(android.own_scrcpy_server(), "w").close()
@@ -219,7 +223,7 @@ class ScreenOffTest(FakeAdb):
     def setUp(self):
         super().setUp()
         self.server = android.scrcpy_server
-        android.scrcpy_server = lambda: (__file__, "3.3.4")  # any file: the stand-in adb takes it
+        android.scrcpy_server = lambda: (__file__, android.SCRCPY_VERSION)  # any file: the stand-in adb takes it
 
     def tearDown(self):
         android.scrcpy_server = self.server
@@ -469,6 +473,26 @@ class AppMessagesTest(unittest.TestCase):
         self.assertEqual(struct.unpack(">BBiii", redo[28:42]), (0, 0, 54, 0, 0x3041))  # Z, Ctrl and Shift held
         self.assertEqual(android.combo_command("v"), "input keycombination KEYCODE_CTRL_LEFT KEYCODE_V")
 
+    def test_scrcpys_stream(self):
+        """scrcpy 5's stream: its codec, then sessions (a size) and packets, each with a header."""
+        left, right = socket.socketpair()
+        try:
+            left.sendall(struct.pack(">I", android.H264) + struct.pack(">III", 1 << 31, 1024, 640)
+                         + struct.pack(">QI", android.PACKET_CONFIG, 3) + b"sps"
+                         + struct.pack(">QI", android.PACKET_KEY | 40, 2) + b"k1"
+                         + struct.pack(">III", (1 << 31) | 1, 1280, 800)  # resized
+                         + struct.pack(">QI", 80, 1) + b"p")
+            left.close()
+            self.assertEqual(android.read_codec(right), android.H264)
+            said = []
+            with self.assertRaises(ConnectionError):
+                for item in android.stream(right):
+                    said.append(item)
+        finally:
+            right.close()
+        self.assertEqual(said, [(None, (1024, 640)), (b"sps", android.PACKET_CONFIG),
+                                (b"k1", android.PACKET_KEY | 40), (None, (1280, 800)), (b"p", 80)])
+
     def test_its_screen_is_the_phones_upright(self):
         self.assertEqual(display_size((1080, 2400)), (1080, 2400))
         self.assertEqual(display_size((2400, 1080)), (1080, 2400))
@@ -497,7 +521,7 @@ class AppScreenTest(FakeAdb):
     def setUp(self):
         super().setUp()
         self.version = android.scrcpy_server
-        android.scrcpy_server = lambda: (__file__, "3.3.4")  # any file: the stand-in adb takes it
+        android.scrcpy_server = lambda: (__file__, android.SCRCPY_VERSION)  # any file: the stand-in adb takes it
 
     def tearDown(self):
         android.scrcpy_server = self.version
@@ -623,7 +647,7 @@ class ClipboardTest(FakeAdb):
     def setUp(self):
         super().setUp()
         self.version = android.scrcpy_server
-        android.scrcpy_server = lambda: (__file__, "3.3.4")  # any file: the stand-in adb takes it
+        android.scrcpy_server = lambda: (__file__, android.SCRCPY_VERSION)  # any file: the stand-in adb takes it
 
     def tearDown(self):
         android.scrcpy_server = self.version

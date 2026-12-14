@@ -43,7 +43,7 @@ In order, it:
 2. **Checks GTK and libadwaita** are new enough: GTK 4.16 and libadwaita 1.6, so Ubuntu 24.10 or
    later, Debian 13, Fedora 41 or later, Arch, openSUSE Tumbleweed or Leap 16. Then that the
    phones' video can be decoded here (H.264 for Android, HEVC for iPhones).
-3. **Fetches scrcpy's server** 3.3.4, which Handset is made for (Android video, apps in their own
+3. **Fetches scrcpy's server** 5.1, which Handset is made for (Android video, apps in their own
    windows, sound), from the scrcpy project, kept only if its checksum is the one the project
    publishes; a scrcpy package's copy is used instead when it's the very same file.
 4. **Gets the iPhone helper.** On x86_64 it's ready-built: fetched from Handset's GitHub release
@@ -74,7 +74,7 @@ On other desktops, Handset finds and sets up phones itself (see [Adding a phone]
 | Desktop | Ada 26.04, Wayland |
 | GTK / libadwaita | 4.22 / 1.9 |
 | GStreamer | 1.28 |
-| scrcpy server | 3.3.4 |
+| scrcpy server | 5.1 |
 | Android | 17 |
 | iOS | 27 |
 
@@ -471,7 +471,7 @@ shares the adb connection the system's phone service maintains.
 
 - **Screen:** live H.264 video through scrcpy's server, which gives the smoothest picture and
   follows the phone as it turns. Handset sends the phone its own copy, the version it's made for
-  (3.3.4, fetched by `install.sh` and checked against the scrcpy project's published checksum).
+  (5.1, fetched by `install.sh` and checked against the scrcpy project's published checksum).
   Without it, Handset uses Android's own screen recorder. Frames go to GTK as they come from the
   decoder (YUV), and the GPU turns them into colour.
 - **Touch:** through a virtual touchscreen Handset adds to the phone with Android's own `uinput`

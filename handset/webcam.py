@@ -63,8 +63,8 @@ def server_options(scid: str, facing: str, size: tuple[int, int] = SIZE, fps: in
     """scrcpy's server, the phone's camera its video: H.264, no sound, no control, landscape
     16:9 at most `size`."""
     return (f"scid={scid} log_level=warn tunnel_forward=true audio=false control=false "
-            "cleanup=false send_device_meta=false send_frame_meta=false send_dummy_byte=true "
-            f"send_codec_meta=true video_codec=h264 video_source=camera camera_facing={facing} "
+            "cleanup=false send_device_meta=false send_stream_meta=true send_frame_meta=true "
+            f"send_dummy_byte=true video_codec=h264 video_source=camera camera_facing={facing} "
             f"camera_ar=16:9 max_size={max(size)} camera_fps={fps} video_bit_rate={bit_rate}")
 
 
@@ -277,7 +277,8 @@ class Webcam:
         del android
 
     def _scrcpy(self, session: int, serial: str, h264src) -> str | None:
-        from .android import PHONE_SERVER, adb, adb_command, push_scrcpy_server, read_exactly, scrcpy_version
+        from .android import (H264, PHONE_SERVER, adb, adb_command, push_scrcpy_server, read_codec, scrcpy_version,
+                              stream)
 
         version = scrcpy_version()
         if not version:
@@ -311,16 +312,19 @@ class Webcam:
                 "the phone's camera didn't start"
         self.sock = sock
         sock.settimeout(None)
-        codec, width, height = struct.unpack(">III", read_exactly(sock, 12))
-        debug("webcam: phone camera", hex(codec), width, height)
-        if codec != 0x68323634:  # "h264"
-            return "the phone can't send H.264 video"
-        self.failed = 0
-        while session == self.session:
-            chunk = sock.recv(65536)
-            if not chunk:
-                break
-            h264src.emit("push-buffer", Gst.Buffer.new_wrapped(chunk))
+        try:
+            if read_codec(sock) != H264:
+                return "the phone can't send H.264 video"
+            self.failed = 0
+            for packet, said in stream(sock):
+                if session != self.session:
+                    break
+                if packet is None:
+                    debug("webcam: phone camera", said)
+                else:
+                    h264src.emit("push-buffer", Gst.Buffer.new_wrapped(packet))
+        except ConnectionError:
+            pass
         return None
 
     def _phone_stopped(self, session: int, why: str):

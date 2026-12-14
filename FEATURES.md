@@ -181,7 +181,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 ### Video pipeline
 
 - **Android:** H.264 through the scrcpy server, which gives the smoothest picture and follows
-  rotation. Handset sends the phone its own copy of the server, version 3.3.4, which `install.sh`
+  rotation. Handset sends the phone its own copy of the server, version 5.1, which `install.sh`
   fetches from the scrcpy project and checks against its published checksum. Without it, Android's
   built-in screen recorder is used instead.
 - **iPhone:** H.265 from Apple's screen-sharing service, at up to 60 frames per second. The stream's
@@ -714,7 +714,7 @@ Settings are stored in `~/.config/handset/settings.json`.
 | `~/.cache/handset/files` | Phone files opened from `~/Phones`, kept a day |
 | `~/.cache/handset/search` | The index of phone file names for desktop search |
 | `~/.cache/handset/ddi` | Apple's developer disk image |
-| `~/.local/share/handset/scrcpy-server-v3.3.4` | scrcpy's server, sent to Android phones |
+| `~/.local/share/handset/scrcpy-server-v5.1` | scrcpy's server, sent to Android phones |
 | `~/.local/share/handset/source` | Handset itself, when `install.sh` fetched it |
 | `~/.local/lib/handset/handset-ios` | The iPhone helper |
 | `~/.local/share/applications/io.github.Officialbabs.Handset.App.*` | Launcher entries for phone apps |
@@ -763,7 +763,7 @@ Settings are stored in `~/.config/handset/settings.json`.
 |---|---|
 | Python 3, PyGObject, pycairo, GTK 4.16+, libadwaita 1.6+, GStreamer | Handset itself |
 | adb, with its USB rules | Android phones |
-| scrcpy's server 3.3.4 (fetched by `install.sh`) | Smoothest Android video, app windows, Android audio |
+| scrcpy's server 5.1 (fetched by `install.sh`) | Smoothest Android video, app windows, Android audio |
 | GStreamer libav plugins | Software video decoding |
 | VA-API video driver (e.g. `intel-media-va-driver`) | Hardware decoding, full-resolution Android video |
 | Rust 1.85 or newer, with a C compiler | Building the iPhone helper, where there's no ready-built one (other than x86_64, or a changed helper) |
@@ -799,7 +799,7 @@ Handset is developed and validated on the following configuration:
 | Python | 3.14.4 |
 | Graphics | Intel integrated graphics, iHD VA-API driver 26.1.2 |
 | adb | 1.0.41 |
-| scrcpy server | 3.3.4 |
+| scrcpy server | 5.1 |
 | iPhone helper | Rust 1.93, idevice 0.1.68 |
 | Android | Android 17 |
 | iOS | iOS 27 |

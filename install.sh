@@ -33,9 +33,9 @@ SOURCE="$DATA/handset/source"
 
 # scrcpy's server, the version Handset is made for, as the scrcpy project publishes it (its
 # install_release.sh pins the same checksum). Apache License 2.0.
-SCRCPY_VERSION=3.3.4
+SCRCPY_VERSION=5.1
 SCRCPY_URL="https://github.com/Genymobile/scrcpy/releases/download/v$SCRCPY_VERSION/scrcpy-server-v$SCRCPY_VERSION"
-SCRCPY_SHA256=8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e
+SCRCPY_SHA256=7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739
 SCRCPY_SERVER="$DATA/handset/scrcpy-server-v$SCRCPY_VERSION"
 
 # What Handset's libraries must be at least (libadwaita's button rows and spinners, GTK's colour
@@ -424,7 +424,7 @@ scrcpy_server() {
     if [ -n "$packaged" ]; then
         cp "$packaged" "$SCRCPY_SERVER.part"
     else
-        say "Fetching scrcpy's server $SCRCPY_VERSION (Android video, apps and sound; 90 kB)"
+        say "Fetching scrcpy's server $SCRCPY_VERSION (Android video, apps and sound; 720 kB)"
         if ! curl -fsSL -o "$SCRCPY_SERVER.part" "$SCRCPY_URL" 2>/dev/null &&
                 ! wget -q -O "$SCRCPY_SERVER.part" "$SCRCPY_URL" 2>/dev/null; then
             rm -f "$SCRCPY_SERVER.part"

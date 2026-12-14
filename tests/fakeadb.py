@@ -80,7 +80,7 @@ def scrcpy(command):
     """scrcpy's server: its app list, or an app on a screen of its own."""
     options = dict(word.split("=", 1) for word in command.split()[4:] if "=" in word)
     if options.get("list_apps") == "true":
-        print("[server] INFO: List of apps:")
+        print("[server] List of apps:")  # scrcpy 5: no INFO on list output
         for name, package, system in APPS + [HIDDEN]:
             mark = "*" if system else "-"
             print(f" {mark} {name}\n   {package}" if len(name) >= 30 else f" {mark} {name:<30} {package}")
@@ -92,30 +92,42 @@ def scrcpy(command):
     width, height = (int(n) for n in options.get("new_display", f"{NATURAL[0]}x{NATURAL[1]}").split("/")[0].split("x"))
     if options.get("video_source") == "camera":  # the phone's camera: landscape, as a camera's
         width, height = 1280, 720
+    elif "new_display" not in options and int(options.get("max_size", 0)):
+        # The phone's own screen, its longer side at most max_size, both to the alignment asked.
+        edge, align = int(options["max_size"]), int(options.get("min_size_alignment", 1))
+        if max(width, height) > edge:
+            width, height = (width * edge // max(width, height), height * edge // max(width, height))
+        width, height = width // align * align, height // align * align
     server = socket.create_server(("127.0.0.1", port))
     video, _ = server.accept()
-    video.sendall(b"\0" + struct.pack(">III", 0x68323634, width, height))
+    # scrcpy 5's stream: the dummy byte, the codec's id, then 12-byte headers: a session's (its
+    # size) whenever the picture starts afresh, a packet's before each packet.
+    video.sendall(b"\0" + struct.pack(">I", 0x68323634))
     control = server.accept()[0] if options.get("control") == "true" else None
     if "new_display" in options:
         print(f"[server] INFO: New display: {width}x{height}/425 (id={new_display()})", flush=True)
-    pipeline = (f"videotestsrc is-live=true pattern=ball ! video/x-raw,width={width},height={height},framerate=10/1 "
-                "! videoconvert ! openh264enc ! h264parse config-interval=-1 "
-                "! video/x-h264,stream-format=byte-stream ! fdsink fd=1")
-    encoders = []
+    encoders, size, writing = [], [width, height], threading.Lock()
 
-    def encode():
-        """The test picture, encoded from its start (so with its first keyframe)."""
+    def encode(resized=False):
+        """The test picture at the stream's size, encoded from its start (so with its first
+        keyframe), its session said first."""
+        pipeline = (f"videotestsrc is-live=true pattern=ball ! video/x-raw,width={size[0]},height={size[1]},"
+                    "framerate=10/1 ! videoconvert ! openh264enc ! h264parse config-interval=-1 "
+                    "! video/x-h264,stream-format=byte-stream ! fdsink fd=1")
         encoder = subprocess.Popen(["gst-launch-1.0", "-q"] + pipeline.split(), stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL)
-        encoders.append(encoder)
+        with writing:
+            encoders.append(encoder)
+            video.sendall(struct.pack(">III", 0x80000000 | int(resized), *size))
         return encoder
 
     def send(encoder):
         try:
             for chunk in iter(lambda: encoder.stdout.read1(65536), b""):
-                if encoder is not encoders[-1]:
-                    break
-                video.sendall(chunk)
+                with writing:
+                    if encoder is not encoders[-1]:
+                        break
+                    video.sendall(struct.pack(">QI", 0, len(chunk)) + chunk)
         except OSError:
             pass
 
@@ -124,7 +136,7 @@ def scrcpy(command):
         encoders[-1].kill()
         return 0
     threading.Thread(target=send, args=(encode(),), daemon=True).start()
-    sizes = {0: 14, 2: 32, 3: 21, 4: 2, 17: 1}
+    sizes = {0: 14, 2: 32, 3: 21, 4: 2, 17: 1, 21: 5}
 
     def take(count):
         data = b""
@@ -149,8 +161,18 @@ def scrcpy(command):
             elif kind in sizes:
                 rest = take(sizes[kind] - 1)
                 if kind == 2:
-                    action, _pointer, x, y, w, h, _pressure, _b1, _b2 = struct.unpack(">BqiiHHHii", rest)
+                    action, pointer, x, y, w, h, _pressure, button, buttons = struct.unpack(">BqiiHHHii", rest)
                     entry = {"type": "touch", "action": action, "x": x, "y": y, "size": [w, h]}
+                    if pointer == -1:  # the mouse's: its buttons too
+                        entry.update(pointer="mouse", button=button, buttons=buttons)
+                elif kind == 21:
+                    if options.get("flex_display") != "true":
+                        print("[server] ERROR: Display resizing needs flex_display", flush=True)
+                        break
+                    size[:] = struct.unpack(">HH", rest)
+                    entry = {"type": "resize", "size": list(size)}
+                    encoders[-1].kill()
+                    threading.Thread(target=send, args=(encode(resized=True),), daemon=True).start()
                 elif kind == 3:
                     x, y, w, h, right, up, _buttons = struct.unpack(">iiHHhhi", rest)
                     entry = {"type": "scroll", "x": x, "y": y, "size": [w, h],

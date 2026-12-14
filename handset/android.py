@@ -51,7 +51,7 @@ TOOL_ERRORS = None if DEBUG else subprocess.DEVNULL
 # phone's apps in windows of their own, its sound. Handset's own copy, of the version it's made for
 # (install.sh fetches it from the scrcpy project, checked against its published checksum); else a
 # scrcpy package's. Without either, Android's own screenrecord.
-SCRCPY_VERSION = "3.3.4"
+SCRCPY_VERSION = "5.1"
 SCRCPY_SERVER = "/usr/share/scrcpy/scrcpy-server"
 # Where it goes on the phone: Handset's own name, so a running scrcpy's copy is never touched.
 PHONE_SERVER = "/data/local/tmp/handset-scrcpy-server.jar"
@@ -644,13 +644,14 @@ def own_scrcpy_server() -> str:
 
 def scrcpy_server() -> tuple[str, str] | None:
     """The scrcpy server to send the phone and its version, which it insists on hearing back:
-    Handset's own copy, else the scrcpy package's (its version as the package says)."""
+    Handset's own copy, else the scrcpy package's when it's the same version (its stream and
+    options change between versions)."""
     if os.path.exists(own_scrcpy_server()):
         return own_scrcpy_server(), SCRCPY_VERSION
     if not os.path.exists(SCRCPY_SERVER):
         return None
     version = package_version("scrcpy")
-    return (SCRCPY_SERVER, version) if version else None
+    return (SCRCPY_SERVER, version) if version == SCRCPY_VERSION else None
 
 
 def push_scrcpy_server(serial: str):
@@ -692,6 +693,33 @@ def read_exactly(sock: socket.socket, count: int) -> bytes:
     return data
 
 
+# scrcpy's stream (its server's send_stream_meta and send_frame_meta): the codec's id (4 bytes),
+# then 12-byte headers. A session's, bit 63 set (flags, width, height: u32 each), comes before
+# the first picture and each time the picture starts afresh (the phone turned, a screen
+# resized); a packet's (its time and flags, u64; its size, u32) comes before each packet.
+PACKET_SESSION, PACKET_CONFIG, PACKET_KEY = 1 << 63, 1 << 62, 1 << 61
+H264 = 0x68323634  # "h264"
+STREAM = "send_stream_meta=true send_frame_meta=true"  # the server options that make it
+
+
+def read_codec(sock: socket.socket) -> int:
+    """The stream's codec id (H264, OPUS…), first on its socket."""
+    return struct.unpack(">I", read_exactly(sock, 4))[0]
+
+
+def stream(sock: socket.socket):
+    """scrcpy's stream after its codec id: (None, (width, height)) for each session, (packet,
+    flags) for each packet; ConnectionError when it ends."""
+    while True:
+        header = read_exactly(sock, 12)
+        if header[0] & 0x80:
+            _flags, width, height = struct.unpack(">III", header)
+            yield None, (width, height)
+        else:
+            flags, size = struct.unpack(">QI", header)
+            yield read_exactly(sock, size), flags
+
+
 class Video:
     """The phone's screen as live video: H.264 from the phone, decoded here, every frame handed to
     `on_frame(texture)` on GLib's main loop (a slow window just gets the newest). `on_ended(why)`
@@ -714,6 +742,7 @@ class Video:
         self.scroller = Scroller(420)
         self.forward_port: int | None = None
         self.edge = MAX_EDGE  # the video's longest edge (0: the screen's own size)
+        self.stream_size: tuple[int, int] | None = None  # scrcpy's video's, as its stream last said
         self.fps = FRAME_RATE
         self.stopped = False
         self.session = 0  # each start of the phone's side; a stale reader stops quietly
@@ -811,9 +840,9 @@ class Video:
             return
         self.forward_port = port
         options = (f"scid={scid} log_level=warn tunnel_forward=true audio=false control=true power_on=false "
-                   "clipboard_autosync=false cleanup=false send_device_meta=false send_frame_meta=false "
-                   "send_dummy_byte=true "
-                   f"send_codec_meta=true video_codec=h264 max_size={self.edge} "
+                   f"clipboard_autosync=false cleanup=false send_device_meta=false {STREAM} "
+                   "send_dummy_byte=true min_size_alignment=8 "
+                   f"video_codec=h264 max_size={self.edge} "
                    f"video_bit_rate={bit_rate(self.serial)} max_fps={self.fps}")
         command = adb_command(self.serial, "shell",
                               f"CLASSPATH={PHONE_SERVER} app_process / com.genymobile.scrcpy.Server "
@@ -855,15 +884,17 @@ class Video:
             return
         try:
             sock.settimeout(None)
-            codec, width, height = struct.unpack(">III", read_exactly(sock, 12))
-            debug("scrcpy video", hex(codec), width, height)
-            if codec != 0x68323634:  # "h264"
+            codec = read_codec(sock)
+            if codec != H264:
                 raise ConnectionError("the phone can't send H.264 video")
-            while session == self.session:
-                chunk = sock.recv(65536)
-                if not chunk:
+            for packet, said in stream(sock):
+                if session != self.session:
                     break
-                self._push(chunk)
+                if packet is None:
+                    debug("scrcpy video", said)
+                    self.stream_size = said
+                else:
+                    self._push(packet)
         except OSError:
             pass
         if session == self.session:
@@ -877,6 +908,8 @@ class Video:
             return False
         screen = shown_size(self.natural, self.rotation)
         size = scrcpy_size(screen, self.edge)
+        if self.stream_size and (self.stream_size[0] > self.stream_size[1]) == (size[0] > size[1]):
+            size = self.stream_size  # the server's own (it takes positions only in its video's size)
         at = (min(int(x * size[0] / screen[0]), size[0] - 1), min(int(y * size[1] / screen[1]), size[1] - 1))
         message = self.scroller.message(*at, size, right, down)
         try:
@@ -1484,8 +1517,8 @@ class AppScreen:
         # The phone's density unless in desktop layout (scrcpy's own, scaled from the phone's).
         density = f"/{self.desktop[2]}" if self.desktop else ""
         options = (f"scid={scid} log_level=info tunnel_forward=true audio=false control=true cleanup=false "
-                   "clipboard_autosync=false send_device_meta=false send_frame_meta=false "
-                   "send_dummy_byte=true send_codec_meta=true video_codec=h264 max_size=0 "
+                   f"clipboard_autosync=false send_device_meta=false {STREAM} "
+                   "send_dummy_byte=true video_codec=h264 max_size=0 "
                    f"video_bit_rate={bit_rate(serial)} max_fps={self.fps} new_display={width}x{height}{density} "
                    "vd_system_decorations=false display_ime_policy=hide")
         command = adb_command(serial, "shell", f"CLASSPATH={PHONE_SERVER} app_process / "
@@ -1510,22 +1543,29 @@ class AppScreen:
             return
         self.video, self.control = video, control
         try:
-            codec, width, height = struct.unpack(">III", read_exactly(video, 12))
-            debug("app video", hex(codec), width, height)
-            if codec != 0x68323634:  # "h264"
+            if read_codec(video) != H264:
                 raise ConnectionError("the phone can't send H.264 video")
-            self.shown = (width, height)
-            # The server knows its display only once the video starts; the app goes on it then.
-            if self.task is None:
-                self._send(start_app_message(self.package))
-            elif not self._take_task():
-                return
-            GLib.idle_add(self._touch_ready)
-            while not self.stopped:
-                chunk = video.recv(65536)
-                if not chunk:
+            started = False
+            for packet, said in stream(video):
+                if self.stopped:
                     break
-                self.decoder.push(chunk)
+                if packet is not None:
+                    self.decoder.push(packet)
+                    continue
+                debug("app video", said)
+                if started:
+                    if tuple(said) != tuple(self.shown):  # resized: the window takes its new shape
+                        self.shown = said
+                        GLib.idle_add(self.on_turned)
+                    continue
+                started = True
+                self.shown = said
+                # The server knows its display only once the video starts; the app goes on it then.
+                if self.task is None:
+                    self._send(start_app_message(self.package))
+                elif not self._take_task():
+                    return
+                GLib.idle_add(self._touch_ready)
         except OSError:
             pass
         if not self.stopped:
@@ -2394,7 +2434,6 @@ class AdbFiles:
 
 OPUS = 0x6F707573  # "opus"
 AUDIO_DISABLED, AUDIO_FAILED = 0, 1  # the codec ids the server sends when it can't capture
-PACKET_CONFIG = 1 << 63
 
 
 class SoundLink:
@@ -2482,7 +2521,7 @@ class SoundLink:
             return
         options = (f"scid={scid} log_level=warn tunnel_forward=true video=false audio=true control=false "
                    "audio_codec=opus audio_source=output power_on=false cleanup=false send_device_meta=false "
-                   "send_dummy_byte=true send_codec_meta=true send_frame_meta=true")
+                   f"send_dummy_byte=true {STREAM}")
         command = adb_command(self.serial, "shell", f"CLASSPATH={PHONE_SERVER} app_process / "
                                                     f"com.genymobile.scrcpy.Server {version} {options}")
         try:
@@ -2510,16 +2549,16 @@ class SoundLink:
         sock.settimeout(None)
         self.sock = sock
         try:
-            (codec,) = struct.unpack(">I", read_exactly(sock, 4))
+            codec = read_codec(sock)
             if codec in (AUDIO_DISABLED, AUDIO_FAILED) or codec != OPUS:
                 GLib.idle_add(self._ended, "The phone didn't let its sound be shared (it needs Android 11 or later).")
                 return
             self.pipeline, self.source = self._player()
             debug("the phone's sound plays here")
-            while not self.stopped:
-                pts_flags, size = struct.unpack(">QI", read_exactly(sock, 12))
-                data = read_exactly(sock, size)
-                if pts_flags & PACKET_CONFIG:
+            for data, pts_flags in stream(sock):
+                if self.stopped:
+                    break
+                if data is None or pts_flags & PACKET_CONFIG:
                     continue  # the Opus header: the caps say as much
                 source = self.source
                 if source:
