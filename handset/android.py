@@ -92,6 +92,40 @@ SETTLE_S = 1.0
 # After Handset wakes the phone, a reading that it's still off is believed only this much later:
 # waking takes a moment, and meanwhile the person's next press must reach the phone.
 WAKING_S = 2.0
+# An app's window here is a display of the phone's in a display group of its own (scrcpy makes it
+# so), and the phone counts use of a group for that group alone: worked only from such windows,
+# its own screen-off time ran out under them, the phone slept and locked, and they went black. So
+# while they're used, the phone hears of it on its own display: a key no app acts on (keycode 0),
+# at most this often.
+IN_USE_S = 10.0
+IN_USE = "input -d 0 keyevent 0"
+
+
+class PhoneInUse:
+    """Tells a phone it's in use (IN_USE) on behalf of every window working it, now and then."""
+
+    lock = threading.Lock()
+    told: dict[str, float] = {}
+
+    @classmethod
+    def tell(cls, serial: str) -> bool:
+        """Says so unless it was said less than IN_USE_S ago; whether it was said."""
+        now = time.monotonic()
+        with cls.lock:
+            if serial in cls.told and now - cls.told[serial] < IN_USE_S:
+                return False
+            cls.told[serial] = now
+        threading.Thread(target=cls._say, args=(serial,), daemon=True).start()
+        return True
+
+    @staticmethod
+    def _say(serial: str):
+        try:
+            shell(serial, IN_USE, timeout=5)
+        except (OSError, subprocess.SubprocessError) as error:
+            debug("couldn't say the phone's in use:", error)
+
+
 # One look at the screen in one adb call: its rotation, and whether it's on. Costly to the phone
 # (three of its services written out whole): only when ScreenNews says so.
 SCREEN_STATE = ("dumpsys input | grep -m1 'Viewport INTERNAL'; dumpsys power | grep -m1 'mWakefulness='; "
@@ -1749,7 +1783,9 @@ class AppScreen:
             with self.lock:
                 control.sendall(message)
         except OSError:
-            pass
+            return
+        if self.awake:
+            PhoneInUse.tell(self.link.serial)  # (it's worked here: its own screen keeps awake)
 
     def _touch_ready(self):
         if not self.stopped:

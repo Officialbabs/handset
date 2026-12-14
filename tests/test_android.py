@@ -582,6 +582,39 @@ class AppScreenTest(FakeAdb):
         self.assertIn("new_display=1080x2400", started)
         self.assertIn("control=true", started)
 
+    def test_its_use_keeps_the_phone_awake(self):
+        """Touches in an app's window count as use of the phone's own screen too (the window's
+        display group of its own counts them for itself alone): the phone hears of it on its own
+        display, once for any number of touches close together."""
+        android.PhoneInUse.told.clear()
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), "org.example.chat", frames.append, lambda: None,
+                           touch.append, ended.append)
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            for _ in range(3):
+                screen.press(100, 200)
+                screen.release()
+            spin(lambda: ["shell", android.IN_USE] in self.logged("log.jsonl"))
+            time.sleep(0.3)
+        finally:
+            screen.stop()
+        self.assertEqual(self.logged("log.jsonl").count(["shell", android.IN_USE]), 1)
+        self.assertEqual(android.IN_USE, "input -d 0 keyevent 0")
+
+    def test_the_phone_hears_its_use_now_and_then(self):
+        android.PhoneInUse.told.clear()
+        with mock.patch.object(android, "shell") as shell, mock.patch.object(android.time, "monotonic") as now:
+            now.return_value = 100.0
+            self.assertTrue(android.PhoneInUse.tell("A"))
+            self.assertFalse(android.PhoneInUse.tell("A"))
+            self.assertTrue(android.PhoneInUse.tell("B"))  # another phone's own
+            now.return_value = 100.0 + android.IN_USE_S
+            self.assertTrue(android.PhoneInUse.tell("A"))
+            spin(lambda: shell.call_count == 3)
+        android.PhoneInUse.told.clear()
+
     def test_an_app_in_desktop_layout(self):
         """Its screen wide at the desktop's density: what the app lays out for, and touches in it."""
         frames, touch, ended = [], [], []
