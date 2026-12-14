@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7cc4ff"/>
+      <stop offset="0.55" stop-color="#4a7dff"/>
+      <stop offset="1" stop-color="#7b5cff"/>
+    </linearGradient>
+    <linearGradient id="glint" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Handset's AirDrop switch and sending window: this computer, in the middle, reaching the
+       phones on either side. -->
+  <circle cx="64" cy="64" r="56" fill="url(#plate)"/>
+  <ellipse cx="64" cy="36" rx="40" ry="24" fill="url(#glint)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="8.5" stroke-linecap="round">
+    <path d="M78.7 80.3 A22 22 0 0 0 78.7 47.7"/>
+    <path d="M49.3 47.7 A22 22 0 0 0 49.3 80.3"/>
+    <path d="M89.4 92.2 A38 38 0 0 0 89.4 35.8"/>
+    <path d="M38.6 35.8 A38 38 0 0 0 38.6 92.2"/>
+  </g>
+  <circle cx="64" cy="64" r="9" fill="#ffffff"/>
+</svg>

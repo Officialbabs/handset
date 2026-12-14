@@ -353,7 +353,13 @@ Quick Share asks the other person to check, then the progress, then whether the 
 
 **Receive from nearby phones** (in Handset's launcher menu or its main window) or `handset --receive`
 lists this computer in nearby phones' share sheets for ten minutes, under its name (its pretty host
-name, or "Name’s Laptop").
+name, or "Name’s Laptop"). `handset --stop-receiving` ends it early.
+
+- **An AirDrop switch:** `install.sh` also adds an **AirDrop** app (it opens Send to a nearby
+  phone). On desktops whose quick settings take switches from apps' desktop entries
+  (`X-Ada-ControlCenter=toggle`), it's a switch there: on receives for ten minutes, with the
+  minutes left under its name, and off stops. It's lit while `$XDG_RUNTIME_DIR/handset-nearby.on`
+  exists.
 
 - **iPhone, by AirDrop,** through [Owly](https://github.com/t4t5/owly), installed separately. Owly
   lends the Wi-Fi card to AWDL, Apple's direct link between devices, alongside the normal Wi-Fi

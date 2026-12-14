@@ -23,6 +23,8 @@ BIN="$HOME/.local/bin"
 LAUNCHER="$BIN/handset"
 APPS="$DATA/applications"
 ENTRY="$APPS/$APP_ID.desktop"
+# AirDrop's switch in Ada's Control Center comes from an entry of its own (one switch to an entry).
+AIRDROP_ENTRY="$APPS/$APP_ID.AirDrop.desktop"
 ICONS="$DATA/icons/hicolor/scalable/apps"
 AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$APP_ID.Sync.desktop"
 SEARCH="$DATA/gnome-shell/search-providers/$APP_ID.search-provider.ini"
@@ -619,7 +621,8 @@ refresh_caches() {
 uninstall() {
     stop_sync
     if [ -x "$LAUNCHER" ]; then "$LAUNCHER" --forget-apps || true; fi
-    rm -f "$LAUNCHER" "$ENTRY" "$AUTOSTART" "$SEARCH" "$ICONS/$APP_ID.svg" "$HELPER_DIR/handset-ios" "$SCRCPY_SERVER"
+    rm -f "$LAUNCHER" "$ENTRY" "$AIRDROP_ENTRY" "$AUTOSTART" "$SEARCH" "$ICONS/$APP_ID.svg" "$ICONS/$APP_ID.AirDrop.svg" \
+        "$HELPER_DIR/handset-ios" "$SCRCPY_SERVER"
     rmdir "$HELPER_DIR" 2>/dev/null || true
     refresh_caches
     echo "$APP_NAME removed (the packages it used stay; $SOURCE too, if it fetched itself there)."
@@ -637,11 +640,14 @@ install_handset() {
 
     say "Installing the menu entry and icon"
     mkdir -p "$APPS" "$ICONS"
-    cp "$HERE/data/icons/hicolor/scalable/apps/$APP_ID.svg" "$ICONS/"
+    cp "$HERE/data/icons/hicolor/scalable/apps/$APP_ID.svg" "$HERE/data/icons/hicolor/scalable/apps/$APP_ID.AirDrop.svg" "$ICONS/"
     # The icon by its full path, for shells that don't look icons up by name in ~/.local/share/icons.
     sed -e "s|@EXEC@|$(sed_escape "$(exec_quote "$LAUNCHER")")|" -e "s|^Icon=.*|Icon=$(sed_escape "$ICONS/$APP_ID.svg")|" \
         "$HERE/handset.desktop.in" > "$ENTRY.new"
     mv "$ENTRY.new" "$ENTRY"
+    sed -e "s|@EXEC@|$(sed_escape "$(exec_quote "$LAUNCHER")")|" -e "s|^Icon=.*|Icon=$(sed_escape "$ICONS/$APP_ID.AirDrop.svg")|" \
+        "$HERE/handset-airdrop.desktop.in" > "$AIRDROP_ENTRY.new"
+    mv "$AIRDROP_ENTRY.new" "$AIRDROP_ENTRY"
     refresh_caches
 
     say "Putting the phones' files in the desktop's search"

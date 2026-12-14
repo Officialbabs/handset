@@ -129,6 +129,22 @@ def ask_to_receive():
     GLib.file_set_contents(receive_request_path(), b"")
 
 
+def stop_receiving_path() -> str:
+    return os.path.join(os.path.dirname(lock_path()), "handset-receive-stop")
+
+
+def ask_to_stop_receiving():
+    """`handset --stop-receiving` (the Control Center's AirDrop switch turned off): the running
+    sync hides the computer from nearby phones again. With no sync running nothing is visible,
+    and a switch left on by one that ended without saying so goes off."""
+    if running():
+        GLib.file_set_contents(stop_receiving_path(), b"")
+    else:
+        from .nearby import say_shown
+
+        say_shown(None)
+
+
 def notification_state_path() -> str:
     config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(config, "handset", "notifications.json")
@@ -246,6 +262,11 @@ class AppSync:
         folder = Gio.File.new_for_path(os.path.dirname(receive_request_path()))
         self.receive_monitor = folder.monitor_directory(Gio.FileMonitorFlags.NONE, None)
         self.receive_monitor.connect("changed", self._receive_asked)
+        from .nearby import say_shown
+
+        say_shown(None)  # not visible yet, whatever a sync before this one left said
+        if os.path.exists(stop_receiving_path()):  # asked before this sync: nothing to stop
+            os.unlink(stop_receiving_path())
         if os.path.exists(receive_request_path()):  # asked before this sync was there to hear it
             GLib.idle_add(self._receive)
         try:
@@ -255,8 +276,24 @@ class AppSync:
             self.memory = None
 
     def _receive_asked(self, _monitor, file, _other, event):
-        if file.get_path() == receive_request_path() and event == Gio.FileMonitorEvent.CREATED:
+        if event != Gio.FileMonitorEvent.CREATED:
+            return
+        if file.get_path() == receive_request_path():
             self._receive()
+        elif file.get_path() == stop_receiving_path():
+            self._stop_receiving()
+
+    def _stop_receiving(self):
+        try:
+            os.unlink(stop_receiving_path())
+        except OSError:
+            pass
+        if self.nearby:
+            self.nearby.hide()
+        else:
+            from .nearby import say_shown
+
+            say_shown(None)
 
     def _receive(self):
         try:

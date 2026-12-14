@@ -16,12 +16,15 @@ per phone: two phones, two windows, side by side.
                           an Android phone's camera as this computer's webcam, until stopped
   handset --receive       this computer in nearby phones' AirDrop and Quick Share for ten
                           minutes: what they send is asked about, then saved to Downloads
+  handset --stop-receiving
+                          out of them again, before the ten minutes are up
   handset --send [FILE...]
                           files to a nearby phone, anyone's: AirDrop to iPhones, Quick Share
                           to Android phones (its person accepts on the phone)
 
 While Handset runs it keeps a file, $XDG_RUNTIME_DIR/handset.on, so others can show whether
-it's on (a switch in the desktop's Control Center, say) without asking it.
+it's on (a switch in the desktop's Control Center, say) without asking it; while nearby phones
+can send to it, another, handset-nearby.on (nearby.py), for the AirDrop switch.
 """
 
 from __future__ import annotations
@@ -362,6 +365,11 @@ def main(argv=None) -> int:
         start_if_needed()
         ask_to_pair_iphone()
         print("Open Settings › Bluetooth on the iPhone and pick this computer from Other Devices.")
+        return 0
+    if "--stop-receiving" in argv[1:]:
+        from .appsync import ask_to_stop_receiving
+
+        ask_to_stop_receiving()
         return 0
     if "--receive" in argv[1:]:
         from .appsync import ask_to_receive, start_if_needed

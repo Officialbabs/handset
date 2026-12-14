@@ -481,7 +481,13 @@ Opened with **Ctrl+Shift+F**, or from the phone's menu.
 
 - **On request, for ten minutes:** **Receive from nearby phones** in Handset's launcher menu, or
   `handset --receive`. A notification says how long the computer stays visible, with Stop to end it
-  early. The background service does the receiving, so no window needs to be open.
+  early (`handset --stop-receiving` too). The background service does the receiving, so no window
+  needs to be open.
+- **A quick settings switch:** the **AirDrop** desktop entry (`install.sh` adds it; opening it opens
+  Send to a nearby phone) has `on` and `off` actions and the `X-Ada-ControlCenter=toggle` keys, so
+  desktops that take switches from desktop entries show it as one. It's lit while
+  `$XDG_RUNTIME_DIR/handset-nearby.on` exists, and `handset-nearby.words` there gives its line
+  ("9 min left", or "Off"), updated each minute.
 - **The computer's name** is its pretty host name if one is set, otherwise "Name’s Laptop" (or
   Computer), from the account's full name.
 - **iPhone (AirDrop):** through Owly, which handles AWDL and AirDrop's own protocol. Handset runs

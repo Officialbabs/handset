@@ -321,6 +321,10 @@ def turn(seconds=0.2):
 
 class NearbyTest(unittest.TestCase):
     def setUp(self):
+        # The Control Center switch's files go to a runtime folder of the test's own.
+        self.run = tempfile.TemporaryDirectory()
+        self.saved_run = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_RUNTIME_DIR"] = self.run.name
         self.notes = FakeNotifier()
         self.drop, self.share = FakeReceiver(), FakeReceiver()
         self.near = nearby.Nearby(self.notes, folder="/tmp/Downloads", name="Sam’s Laptop",
@@ -330,6 +334,42 @@ class NearbyTest(unittest.TestCase):
     def tearDown(self):
         nearby.ASK_S.update(self.ask_s)
         self.near.hide()
+        if self.saved_run is None:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = self.saved_run
+        self.run.cleanup()
+
+    def switch(self):
+        """What the Control Center's switch shows: on or off, and the line under its name."""
+        on = os.path.exists(os.path.join(self.run.name, nearby.SHOWN_FILE))
+        with open(os.path.join(self.run.name, nearby.WORDS_FILE)) as file:
+            return on, file.read().strip()
+
+    def test_the_switch_on_while_visible_and_off_after(self):
+        self.near.show(600)
+        self.assertEqual(self.switch(), (True, "10 min left"))
+        self.near.hide()
+        self.assertEqual(self.switch(), (False, "Off"))
+
+    def test_the_switch_off_when_the_time_is_up(self):
+        self.near.show(1)
+        turn(2.5)  # GLib's whole-second timers come within a second of their time
+        self.assertFalse(self.near.visible)
+        self.assertEqual(self.switch(), (False, "Off"))
+
+    def test_the_switch_off_when_shown_again_fails(self):
+        self.near.show(600)
+        self.near.airdrop_maker = lambda n, s: "Owly isn't installed"
+        self.near.quickshare_maker = lambda n: "no network"
+        self.near.show(600)
+        self.assertEqual(self.switch(), (False, "Off"))
+
+    def test_the_minutes_left(self):
+        self.assertEqual(nearby.shown_words(1000.0, now=400.0), "10 min left")
+        self.assertEqual(nearby.shown_words(1000.0, now=401.0), "10 min left")
+        self.assertEqual(nearby.shown_words(1000.0, now=941.0), "1 min left")
+        self.assertEqual(nearby.shown_words(1000.0, now=1200.0), "1 min left")
 
     def test_visible_says_so_and_stops(self):
         self.assertIsNone(self.near.show(600))
@@ -426,3 +466,41 @@ class NearbyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AirDropSwitchTest(unittest.TestCase):
+    """The AirDrop switch in Ada's Control Center: its desktop entry, and turning it off."""
+
+    def test_the_entry_names_the_files_and_the_commands(self):
+        entry = GLib.KeyFile()
+        entry.load_from_file(os.path.join(HERE, "..", "handset-airdrop.desktop.in"), GLib.KeyFileFlags.NONE)
+        group = "Desktop Entry"
+        self.assertEqual(entry.get_string(group, "X-Ada-ControlCenter"), "toggle")
+        self.assertEqual(entry.get_string(group, "X-Ada-ControlCenter-State"), nearby.SHOWN_FILE)
+        self.assertEqual(entry.get_string(group, "X-Ada-ControlCenter-Subtitle"), nearby.WORDS_FILE)
+        self.assertEqual(entry.get_string(group, "X-Ada-ControlCenter-Name"), "AirDrop")
+        # The desktop takes no switch from a hidden entry.
+        self.assertNotIn("NoDisplay", entry.get_keys(group)[0])
+        self.assertEqual(entry.get_string_list(group, "Actions"), ["on", "off"])
+        self.assertEqual(entry.get_string("Desktop Action on", "Exec"), "@EXEC@ --receive")
+        self.assertEqual(entry.get_string("Desktop Action off", "Exec"), "@EXEC@ --stop-receiving")
+
+    def test_off_with_no_sync_clears_what_one_left(self):
+        from handset import appsync
+
+        with tempfile.TemporaryDirectory() as run:
+            saved = os.environ.get("XDG_RUNTIME_DIR")
+            os.environ["XDG_RUNTIME_DIR"] = run
+            try:
+                with open(os.path.join(run, nearby.SHOWN_FILE), "w") as file:
+                    file.write("1\n")
+                appsync.ask_to_stop_receiving()  # no sync holds the lock in this folder
+                self.assertFalse(os.path.exists(os.path.join(run, nearby.SHOWN_FILE)))
+                self.assertFalse(os.path.exists(appsync.stop_receiving_path()))
+                with open(os.path.join(run, nearby.WORDS_FILE)) as file:
+                    self.assertEqual(file.read().strip(), "Off")
+            finally:
+                if saved is None:
+                    os.environ.pop("XDG_RUNTIME_DIR", None)
+                else:
+                    os.environ["XDG_RUNTIME_DIR"] = saved

@@ -209,14 +209,14 @@ class SyncTest(unittest.TestCase):
         before the sync was there to hear it."""
         from unittest import mock
 
-        shown = []
+        shown, hidden = [], []
 
         class Nearby:
             def show(self):
                 shown.append(1)
 
             def hide(self):
-                pass
+                hidden.append(1)
 
         with mock.patch("handset.nearby.Nearby", Nearby):
             appsync.ask_to_receive()  # before the sync
@@ -226,6 +226,11 @@ class SyncTest(unittest.TestCase):
             self.assertFalse(os.path.exists(appsync.receive_request_path()))
             appsync.ask_to_receive()
             spin(lambda: len(shown) == 2)
+            # The Control Center's switch turned off (`handset --stop-receiving` with a sync
+            # running: this one holds no lock, so the file is put there as that would).
+            GLib.file_set_contents(appsync.stop_receiving_path(), b"")
+            spin(lambda: len(hidden) == 1)
+            self.assertFalse(os.path.exists(appsync.stop_receiving_path()))
             sync.watch.stop()
             sync.stop()
 

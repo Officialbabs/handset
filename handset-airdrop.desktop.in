@@ -1,0 +1,30 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=AirDrop
+GenericName=Send to a nearby phone
+Comment=Send files to nearby phones, or let them send to this computer
+Exec=@EXEC@ --send
+Icon=io.github.Officialbabs.Handset.AirDrop
+Terminal=false
+Categories=Utility;
+Keywords=airdrop;quick share;nearby;send;share;receive;phone;
+StartupWMClass=io.github.Officialbabs.Handset
+StartupNotify=true
+Actions=on;off;
+# A switch in Ada's Control Center: on while nearby phones can send here (Handset keeps
+# handset-nearby.on in the runtime folder, and the line under the name in handset-nearby.words);
+# on runs the on action, ten minutes of AirDrop and Quick Share, off the off action. Its own
+# entry, as the desktop takes one switch from an entry and none from a hidden one.
+X-Ada-ControlCenter=toggle
+X-Ada-ControlCenter-State=handset-nearby.on
+X-Ada-ControlCenter-Subtitle=handset-nearby.words
+X-Ada-ControlCenter-Name=AirDrop
+
+[Desktop Action on]
+Name=Receive for 10 minutes
+Exec=@EXEC@ --receive
+
+[Desktop Action off]
+Name=Stop receiving
+Exec=@EXEC@ --stop-receiving

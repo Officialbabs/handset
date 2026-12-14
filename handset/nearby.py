@@ -3,8 +3,13 @@ own "Everyone" modes last), this computer shows up in an iPhone's AirDrop (airdr
 Owly) and in an Android phone's Quick Share (quickshare.py). Each offer is asked about in a
 notification, Accept or Decline, and what's accepted goes to Downloads, under names not taken.
 
-`handset --receive` (or the launcher's Receive from nearby phones) asks the running sync for it;
-a notification says how long it lasts and stops it early.
+`handset --receive` (or the launcher's Receive from nearby phones, or the AirDrop switch in the
+desktop's Control Center) asks the running sync for it; a notification says how long it lasts and
+stops it early, as `handset --stop-receiving` (the switch turned off) does.
+
+While it lasts there's a file in the runtime folder, SHOWN_FILE, and another, WORDS_FILE, says
+what's left ("9 min left", else "Off"): what the Control Center's switch shows, without
+asking (its desktop entry names both).
 """
 
 from __future__ import annotations
@@ -28,6 +33,32 @@ ASK_S = {"airdrop": 13, "quickshare": 55}
 # one if it's taken.
 QUICKSHARE_PORT = 48143
 LAPTOP_CHASSIS = {"8", "9", "10", "14", "31", "32"}  # SMBIOS chassis types: portable, laptop, notebook…
+SHOWN_FILE, WORDS_FILE = "handset-nearby.on", "handset-nearby.words"
+
+
+def runtime_dir() -> str:
+    return os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/handset-{os.getuid()}"
+
+
+def shown_words(until: float, now: float | None = None) -> str:
+    """The switch's line while visible: the minutes left, rounded up (short: the pill is narrow)."""
+    left = max(0.0, until - (time.time() if now is None else now))
+    return f"{max(1, int(-(-left // 60)))} min left"
+
+
+def say_shown(until: float | None):
+    """Visible until `until`, or not (None), in the runtime folder's two files."""
+    folder = runtime_dir()
+    shown, words = os.path.join(folder, SHOWN_FILE), os.path.join(folder, WORDS_FILE)
+    try:
+        # The words first, so the switch never shows on with the last time's line.
+        GLib.file_set_contents(words, ((shown_words(until) if until else "Off") + "\n").encode())
+        if until:
+            GLib.file_set_contents(shown, f"{os.getpid()}\n".encode())
+        elif os.path.exists(shown):
+            os.unlink(shown)
+    except (OSError, GLib.Error) as error:
+        debug("the Control Center's switch wasn't told:", error)
 
 
 def computer_name() -> str:
@@ -144,6 +175,7 @@ class Nearby:
         self.quickshare = None
         self.until = 0.0
         self.timer = 0
+        self.ticker = 0  # the switch's minutes left, told each minute
         self.status = 0  # the "visible" notification's number
         self.asking: dict[int, object] = {}  # a question's notification number → its offer
 
@@ -168,10 +200,13 @@ class Nearby:
         for trouble in troubles:
             debug("not visible to", trouble)
         if not self.visible:
+            say_shown(None)
             self._say("Not visible to nearby phones", "\n".join(troubles))
             return "; ".join(troubles)
         self.until = time.time() + seconds
         self.timer = GLib.timeout_add_seconds(seconds, self._time_up)
+        self.ticker = GLib.timeout_add_seconds(60, self._tick)
+        say_shown(self.until)
         self._show_status(troubles)
         return None
 
@@ -179,6 +214,9 @@ class Nearby:
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
+        if self.ticker:
+            GLib.source_remove(self.ticker)
+            self.ticker = 0
         for receiver in (self.airdrop, self.quickshare):
             if receiver:
                 receiver.stop()
@@ -191,7 +229,15 @@ class Nearby:
             self._close(self.status)
             self.status = 0
         if not quietly:
+            say_shown(None)
             debug("no longer visible to nearby phones")
+
+    def _tick(self):
+        if not self.visible:
+            self.ticker = 0
+            return False
+        say_shown(self.until)
+        return True
 
     def _time_up(self):
         self.timer = 0
