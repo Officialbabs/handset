@@ -29,6 +29,9 @@ SWITCHES = (
      "A phone or this computer starting to play pauses the others"),
     ("pop_out_apps", "Opened apps in windows of their own",
      "An Android app another app opens comes out into its own window"),
+    ("desktop_layout", "Android apps in desktop layout",
+     "An Android app in a window of its own lays out as on a tablet or computer; "
+     "each app can go back to its phone layout from its window's menu"),
     ("phone_files", "Phone files in the file manager",
      "Each connected phone as a folder in Phones, in your home folder"),
 )

@@ -1310,6 +1310,33 @@ def display_size(natural: tuple[int, int]) -> tuple[int, int]:
     return max(8, width // 8 * 8), max(8, height // 8 * 8)
 
 
+# An app's own screen in desktop layout: wide, at the desktop's own scale (Android's baseline,
+# 160 dpi, is one of its dp to a logical pixel here), and at least LARGE_DP across its shorter
+# side, where apps take their large-screen layouts (tablet and desktop, Android's "expanded"
+# width from 840 dp), and Chrome its desktop sites where it does. Fixed once made: scrcpy 3.3's
+# displays don't resize, so a window made smaller or larger scales it.
+DESKTOP_SCREEN = (1024, 640)  # dp, 16:10
+LARGE_DP = 600
+
+
+def desktop_display(monitor: tuple[int, int], scale: float = 1.0, share: float = 0.9,
+                    room: int = 0) -> tuple[int, int, int]:
+    """(width, height, dpi) of an app's screen in desktop layout: DESKTOP_SCREEN where `share` of
+    the monitor (its logical size, less `room` under it for the window's controls) holds it,
+    else as much of it as fits, the same shape; in the monitor's pixels (`scale` of them to a
+    logical one), in whole blocks of 8; its density so that each dp is a logical pixel, or a
+    little less where that leaves it under LARGE_DP."""
+    scale = max(1.0, scale)
+    width, height = DESKTOP_SCREEN
+    fits = min(1.0, monitor[0] * share / width, max(1, monitor[1] * share - room) / height)
+    pixels_w = max(8, int(width * fits * scale) // 8 * 8)
+    pixels_h = max(8, int(height * fits * scale) // 8 * 8)
+    dpi = round(160 * scale)
+    if min(pixels_w, pixels_h) * 160 / dpi < LARGE_DP:
+        dpi = max(80, int(min(pixels_w, pixels_h) * 160 / LARGE_DP))
+    return pixels_w, pixels_h, dpi
+
+
 class AppScreen:
     """One app of an Android phone on a screen of its own: a virtual display scrcpy's server
     makes on the phone, as big as the phone's own, that only that app shows on. Its picture
@@ -1322,8 +1349,11 @@ class AppScreen:
     and watches it, as Android does (`awake`, `locked`)."""
 
     def __init__(self, link: Link, package: str, on_frame, on_turned, on_touch, on_ended, on_awake=None,
-                 edge: int | None = None, fps: int = FRAME_RATE, task: int | None = None, on_display=None):
+                 edge: int | None = None, fps: int = FRAME_RATE, task: int | None = None, on_display=None,
+                 desktop: tuple[int, int, int] | None = None):
         self.link = link
+        # In desktop layout (desktop_display's width, height and dpi), else the phone's own.
+        self.desktop = desktop
         self.package = package
         self.task = task  # a task of the app's already open (another app's window's), moved here
         self.on_display = on_display  # called with the phone's id for this screen, once it's made
@@ -1333,7 +1363,7 @@ class AppScreen:
         self.on_turned = on_turned
         self.on_touch = on_touch
         self.on_ended = on_ended
-        self.size = display_size(link.natural)
+        self.size = desktop[:2] if desktop else display_size(link.natural)
         self.shown = self.size
         self.decoder = _decoder("h264", self._frame, self._decoder_broken)
         self.version = scrcpy_version()
@@ -1342,7 +1372,7 @@ class AppScreen:
         self.control: socket.socket | None = None
         self.forward_port: int | None = None
         self.lock = threading.Lock()  # one control message at a time
-        self.scroller = Scroller(link.density)
+        self.scroller = Scroller(desktop[2] if desktop else link.density)
         self.on_awake = on_awake
         self.awake = link.awake
         self.woken_at = 0.0
@@ -1451,10 +1481,12 @@ class AppScreen:
             GLib.idle_add(self._ended, f"The phone's video didn't start ({error}).")
             return
         width, height = self.size
+        # The phone's density unless in desktop layout (scrcpy's own, scaled from the phone's).
+        density = f"/{self.desktop[2]}" if self.desktop else ""
         options = (f"scid={scid} log_level=info tunnel_forward=true audio=false control=true cleanup=false "
                    "clipboard_autosync=false send_device_meta=false send_frame_meta=false "
                    "send_dummy_byte=true send_codec_meta=true video_codec=h264 max_size=0 "
-                   f"video_bit_rate={bit_rate(serial)} max_fps={self.fps} new_display={width}x{height} "
+                   f"video_bit_rate={bit_rate(serial)} max_fps={self.fps} new_display={width}x{height}{density} "
                    "vd_system_decorations=false display_ime_policy=hide")
         command = adb_command(serial, "shell", f"CLASSPATH={PHONE_SERVER} app_process / "
                                                f"com.genymobile.scrcpy.Server {self.version} {options}")

@@ -139,3 +139,38 @@ class FullScreenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesktopLayoutTest(unittest.TestCase):
+    """An Android app's window in desktop layout: unless Handset's settings or the app say not,
+    and its size kept apart from the phone-shaped app windows'."""
+
+    def window(self, settings, app="org.example.chat"):
+        holder = SimpleNamespace(settings=settings, desktop_layout=False,
+                                 phone_app=SimpleNamespace(phone_id="phone1", app=app))
+        holder.wants = lambda: Window.wants_desktop_layout(holder)
+        holder.key = lambda: Window.size_key(holder, "phone1")
+        return holder
+
+    def test_by_default(self):
+        self.assertTrue(self.window({}).wants())
+
+    def test_switched_off_for_every_app(self):
+        self.assertFalse(self.window({"desktop_layout": False}).wants())
+
+    def test_switched_off_for_one_app(self):
+        settings = {"phone_layout_apps": ["phone1/com.snapchat.android"]}
+        self.assertFalse(self.window(settings, "com.snapchat.android").wants())
+        self.assertTrue(self.window(settings).wants())
+
+    def test_not_the_whole_phone(self):
+        holder = self.window({})
+        holder.phone_app = None
+        self.assertFalse(Window.wants_desktop_layout(holder))
+        self.assertEqual(holder.key(), "phone1")
+
+    def test_its_own_size(self):
+        holder = self.window({})
+        self.assertEqual(holder.key(), "apps")
+        holder.desktop_layout = True
+        self.assertEqual(holder.key(), "apps-desktop")

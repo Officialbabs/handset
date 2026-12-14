@@ -198,7 +198,8 @@ button, leaves it. A maximized window is on black too.
   phones, as does picking one on the page shown while one isn't connected.
   `handset --phone "‹phone name›"` opens a particular phone's window. Each window reopens at the
   size you gave it last time; app windows share one size, the last one you gave any of them (at
-  first, nine tenths of the screen's height).
+  first, nine tenths of the screen's height). Android apps in desktop layout share a wide size of
+  their own.
 
 ## The phone's apps on the desktop
 
@@ -218,8 +219,13 @@ computer's apps, with its own icon and a name such as "WhatsApp (‹phone name�
 An app's window is its phone too (an Android app's screen of its own, without the phone's cutout),
 with the phone button first among its options (it opens the whole phone).
 
-- **On Android**, each app gets a virtual screen of its own on the phone, as big as the phone's,
-  showing only that app.
+- **On Android**, each app gets a virtual screen of its own on the phone, showing only that app.
+  - **Desktop layout:** that screen is wide (16:10) and at this computer's own scale, so apps lay
+    out as they do on a tablet or a computer: side-by-side panes, wider lists, more on screen.
+    Apps made only for phones may show at phone width in the middle. **Desktop layout** in an
+    app's window menu (right-click) puts that one app back in its phone layout, and **Android
+    apps in desktop layout** in Handset's settings does it for all of them. The screen is made
+    when the window opens: resizing the window scales it.
   - The phone's own screen carries on as it was, and an app that was open there moves over.
   - Closing the window closes the app.
   - The app's screen sleeps with the phone and stays dark while the phone is locked. The window

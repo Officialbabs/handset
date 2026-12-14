@@ -474,6 +474,22 @@ class AppMessagesTest(unittest.TestCase):
         self.assertEqual(display_size((2400, 1080)), (1080, 2400))
         self.assertEqual(display_size((1179, 2556)), (1176, 2552))
 
+    def test_its_screen_in_desktop_layout(self):
+        """Wide, a dp to each logical pixel, and large-screen wide (600 dp or more) everywhere."""
+        # A laptop's 1366×768: the whole of it, at Android's baseline density.
+        self.assertEqual(android.desktop_display((1366, 768), 1.0, 0.9, 40), (1024, 640, 160))
+        # A HiDPI monitor (2560×1440 at 2): its pixels, twice the density, the same dp.
+        width, height, dpi = android.desktop_display((1280, 720), 2.0, 0.9, 40)
+        self.assertEqual(dpi, 320)
+        self.assertEqual((width % 8, height % 8), (0, 0))
+        self.assertGreaterEqual(min(width, height) * 160 / dpi, android.LARGE_DP)
+        # A small one: smaller, the same shape, and the density lowered to keep 600 dp.
+        width, height, dpi = android.desktop_display((1024, 600), 1.0, 0.9, 40)
+        self.assertLess(width, 1024)
+        self.assertAlmostEqual(width / height, 1.6, places=1)
+        self.assertLess(dpi, 160)
+        self.assertGreaterEqual(min(width, height) * 160 / dpi, android.LARGE_DP)
+
 
 class AppScreenTest(FakeAdb):
     """One app on a screen of its own, through the stand-in for scrcpy's server."""
@@ -539,6 +555,26 @@ class AppScreenTest(FakeAdb):
         started = next(a[1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "Server" in a[1])
         self.assertIn("new_display=1080x2400", started)
         self.assertIn("control=true", started)
+
+    def test_an_app_in_desktop_layout(self):
+        """Its screen wide at the desktop's density: what the app lays out for, and touches in it."""
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), "org.example.chat", frames.append, lambda: None,
+                           touch.append, ended.append, desktop=(1024, 640, 160))
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            self.assertEqual(ended, [])
+            self.assertEqual(tuple(screen.shown), (1024, 640))
+            screen.press(100, 200)
+            screen.release()
+            spin(lambda: len([m for m in self.logged("control.jsonl") if m["type"] == "touch"]) >= 2)
+        finally:
+            screen.stop()
+        started = next(a[1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "Server" in a[1])
+        self.assertIn("new_display=1024x640/160 ", started)
+        sent = [m for m in self.logged("control.jsonl") if m["type"] == "touch"]
+        self.assertEqual(sent[0]["size"], [1024, 640])
 
     def test_an_app_moved_in(self):
         """Another app's window opened this one: its task, as it is, moves to this screen."""

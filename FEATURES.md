@@ -161,7 +161,8 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
   window too narrow for the row gets them as a list over the phone instead. It dims while the
   pointer is away, and closes once an option is taken or the pointer has been gone a moment.
 - **Remembered sizes:** each phone's window reopens at its last size. App windows share one size:
-  the last size given to any of them, starting at 90% of the screen's height.
+  the last size given to any of them, starting at 90% of the screen's height. Android apps in
+  desktop layout share a wide one, starting at their screen's own size.
 - **Click to wake:** clicking a sleeping phone's window wakes the phone.
 - **Phone screen off (Android):** the brightness button in the options pill, Phone screen off in the
   phone's menu, or **Ctrl+Shift+O** turns the phone's own display off while the window keeps showing and
@@ -287,9 +288,18 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 
 ### Android app windows
 
-- **A virtual display per app.** Each app runs on its own virtual display on the phone, the same
-  size as the phone's screen. The phone's own screen is left as it was, and an app already open on
-  it moves to the new display.
+- **A virtual display per app.** Each app runs on its own virtual display on the phone. The
+  phone's own screen is left as it was, and an app already open on it moves to the new display.
+- **Desktop layout (default):** the display is 16:10, 1024 × 640 dp where the monitor holds it
+  (smaller where it doesn't), with one dp to each logical pixel of the monitor. Its shorter side is
+  always at least 600 dp, Android's large-screen width, so apps pick their tablet and desktop
+  layouts. Apps locked to portrait may be letterboxed by Android.
+  - **Per app:** **Desktop layout** in the app window's menu; unticked, that app opens on a
+    display the size of the phone's screen, at the phone's density. It's remembered.
+  - **For all apps:** **Android apps in desktop layout** in Handset's settings
+    (`"desktop_layout"` in `settings.json`).
+  - **Fixed size:** scrcpy's server 3.3 can't resize a virtual display, so resizing the window
+    scales the app's screen.
 - **Closing the window closes the app.**
 - **When the phone is locked,** the app's display sleeps with it. The window wakes the phone and
   asks the user to unlock it.

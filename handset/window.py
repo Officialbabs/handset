@@ -93,6 +93,8 @@ MOVE_SLOP = 6
 SCREEN_SHARE = 0.9
 # App windows share one size (and whether they're maximized): the one any was given last.
 APPS_SIZE = "apps"
+# An Android app's window in desktop layout (android.desktop_display): wide, so a size of its own.
+APPS_DESKTOP_SIZE = "apps-desktop"
 # Sizes kept from this on are the person's own (before, the default was smaller): settings.
 SIZES_SINCE = 2
 # Above the phone, the room its options pill sits in; the pill opens in a row where the window
@@ -208,6 +210,11 @@ def migrated(settings: dict) -> dict:
     return settings
 
 
+def app_key(phone_id: str, app: str) -> str:
+    """A phone's app, as Handset's settings name it (phone_layout_apps)."""
+    return f"{phone_id}/{app}"
+
+
 def window_size(shape: bodies.Body, rotation: int, monitor: tuple[int, int],
                 longer: float | None = None) -> tuple[int, int]:
     """The window's size: the phone (body.py), its screen's longer side `longer` (as large as fits
@@ -296,6 +303,8 @@ class Window(Adw.ApplicationWindow):
         self.opening = False
         self.filling = False
         self.android_shape: bodies.Body | None = None  # what the Android phone said of its shape
+        self.desktop_layout = False  # an Android app's window: laid out as on a computer (wide)
+        self.relaid = False  # its layout changed from its menu: the window takes that layout's size
         self.dialling: str | None = None  # an Android phone being connected over Wi-Fi for this window
         self.dialled_at = -60.0
         self.retry = 0
@@ -383,8 +392,17 @@ class Window(Adw.ApplicationWindow):
 
     def size_key(self, phone_id: str | None) -> str | None:
         """What this window's size is remembered by: its phone; an app's window, the one size app
-        windows share (sized once, every app opens so)."""
-        return APPS_SIZE if self.phone_app else phone_id
+        windows share (sized once, every app opens so), one for those in desktop layout."""
+        if self.phone_app:
+            return APPS_DESKTOP_SIZE if self.desktop_layout else APPS_SIZE
+        return phone_id
+
+    def wants_desktop_layout(self) -> bool:
+        """An Android app's window in desktop layout: unless switched off in Handset's settings
+        (desktop_layout), or for this app (phone_layout_apps, from the window's menu)."""
+        if not self.phone_app or self.settings.get("desktop_layout", True) is False:
+            return False
+        return app_key(self.phone_app.phone_id, self.phone_app.app) not in self.settings.get("phone_layout_apps", [])
 
     # ---- Layout ---------------------------------------------------------------------------
 
@@ -605,6 +623,9 @@ class Window(Adw.ApplicationWindow):
         webcam = Gio.SimpleAction.new_stateful("webcam", GLib.VariantType.new("s"), GLib.Variant("s", "off"))
         webcam.connect("change-state", self._webcam)
         self.add_action(webcam)
+        desktop_layout = Gio.SimpleAction.new_stateful("desktop-layout", None, GLib.Variant("b", True))
+        desktop_layout.connect("change-state", self._desktop_layout_switched)
+        self.add_action(desktop_layout)
         self._action("pair-iphone", lambda _a, _p: self._pair_iphone())
         self._action("pin", lambda _a, _p: self._pin_this(True))
         self._action("unpin", lambda _a, _p: self._pin_this(False))
@@ -796,6 +817,9 @@ class Window(Adw.ApplicationWindow):
             pinned = apps.is_pinned(self.phone_app.phone_id, self.phone_app.app)
             menu.append("Unpin from the dock" if pinned else "Pin to the dock", "win.unpin" if pinned else "win.pin")
             menu.append("Show the whole phone", "win.whole-phone")
+            if self.phone and self.phone.platform == "android" and self.settings.get("desktop_layout", True) is not False:
+                self.lookup_action("desktop-layout").set_state(GLib.Variant("b", self.wants_desktop_layout()))
+                menu.append("Desktop layout", "win.desktop-layout")
             menu.append("Phone files…", "win.phone-files")
             menu.append("Take a screenshot", "win.screenshot")
             menu.append("Play sound here", "win.sound-here")
@@ -836,6 +860,25 @@ class Window(Adw.ApplicationWindow):
 
         popover.connect("closed", closed)
         popover.popup()
+
+    def _desktop_layout_switched(self, action: Gio.SimpleAction, value: GLib.Variant):
+        """This app laid out as on a computer, or as on the phone, from now on: kept in Handset's
+        settings, and the app opened again so (its screen can't change shape while open)."""
+        action.set_state(value)
+        if not self.phone_app or value.get_boolean() == self.desktop_layout:
+            return
+        key = app_key(self.phone_app.phone_id, self.phone_app.app)
+        phone_layout = [k for k in self.settings.get("phone_layout_apps", []) if k != key]
+        if not value.get_boolean():
+            phone_layout.append(key)
+        self.settings["phone_layout_apps"] = phone_layout
+        save_settings(self.settings)
+        if self.size_timer:
+            GLib.source_remove(self.size_timer)
+        self._remember_size()  # this layout's size, before the window takes the other's
+        self.relaid = True
+        self._close_phone()
+        self._open()
 
     def _webcam_menu(self) -> Gio.Menu | None:
         """An Android phone's camera as this computer's webcam: off, its back camera or its
@@ -1209,12 +1252,25 @@ class Window(Adw.ApplicationWindow):
         GLib.idle_add(self._resume_sound)
         self._screen_off_offered(True)
         if self.phone_app:
+            self.desktop_layout = self.wants_desktop_layout()
+            desktop = (android.desktop_display(self._monitor(), self._monitor_scale(), SCREEN_SHARE, CONTROLS)
+                       if self.desktop_layout else None)
             self.device = android.AppScreen(link, self.phone_app.app, self._frame, self._turned,
                                             self._touch_changed, self._video_ended, self._awake_changed,
                                             fps=self._monitor_rate(), task=self.task,
-                                            on_display=self._display_made)
+                                            on_display=self._display_made, desktop=desktop)
             self.task = None  # opened again, it's the app's start
             self._turned()
+            if desktop or self.relaid:
+                # This layout's own size: the last one an app was given in it, else (in desktop
+                # layout) its screen pixel for pixel.
+                saved = self.settings.get("sizes", {}).get(self.size_key(None))
+                longer = (saved if isinstance(saved, int) and saved > 0 else
+                          max(desktop[:2]) / self._monitor_scale() if desktop else None)
+                shape, rotation = self._shape()
+                if not (self.is_maximized() or self.is_fullscreen()):
+                    self.set_default_size(*window_size(shape, rotation, self._monitor(), longer))
+            self.relaid = False
             self.device.start()
             self._show_at()
             self._show_status("phone-symbolic", f"Opening {self.phone_app.name}…", "")
