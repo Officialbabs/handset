@@ -1,6 +1,6 @@
 """Handset tests for the look: the accent roles and the surface tint made from a wallpaper colour,
 checked against values the design language's build script makes (and against the script itself
-where it's on this computer), and the stylesheet made from them."""
+where it's on this computer), the stylesheet made from them, and when text goes on whole pixels."""
 
 import importlib.util
 import os
@@ -85,6 +85,25 @@ class StyleTest(unittest.TestCase):
             self.assertIn("--ada-accent:", css)
             self.assertIn("--accent-bg-color:", css)
             self.assertNotIn("%STRONG%", css)
+
+
+class TextTest(unittest.TestCase):
+    """Text on whole pixels on a screen of one pixel per point, GTK's own choice elsewhere."""
+
+    def test_one_pixel_per_point_puts_text_on_whole_pixels(self):
+        self.assertTrue(look.whole_pixel_text(True, [1.0]))
+        self.assertTrue(look.whole_pixel_text(True, [1.0, 1.0]))
+
+    def test_a_denser_screen_keeps_gtks_choice(self):
+        self.assertFalse(look.whole_pixel_text(True, [2.0]))
+        self.assertFalse(look.whole_pixel_text(True, [1.25]))
+        self.assertFalse(look.whole_pixel_text(True, [1.0, 2.0]))
+
+    def test_a_desktop_that_chose_its_own_text_keeps_it(self):
+        self.assertFalse(look.whole_pixel_text(False, [1.0]))
+
+    def test_no_screen_known_changes_nothing(self):
+        self.assertFalse(look.whole_pixel_text(True, []))
 
 
 if __name__ == "__main__":

@@ -408,6 +408,36 @@ def stylesheet(theme: str, seed_colour: str) -> str:
     return variables(theme, seed_colour) + css.replace("%STRONG%", str(STRONG[theme]))
 
 
+def whole_pixel_text(automatic: bool, scales: list[float]) -> bool:
+    """Whether text goes on whole pixels: when the desktop leaves the choice to GTK (`automatic`)
+    and every screen shows one pixel per point. GTK's own choice there places each letter at a
+    fraction of a pixel and leaves its strokes unhinted across, so on such a screen the same letter
+    comes out sharp in one place and soft in the next and the gaps between letters wander. On a
+    denser screen (scale 2 and up, or a fractional scale) its own choice is the better one."""
+    return automatic and bool(scales) and max(scales) <= 1
+
+
+def crisp_text(display: Gdk.Display) -> bool:
+    """Set this app's text on whole pixels where `whole_pixel_text` says so: the hinting style the
+    desktop asks for (slight where it asks for none) with the letters' advances rounded to whole
+    pixels. A desktop that chose its own text settings keeps them."""
+    settings = Gtk.Settings.get_for_display(display)
+    monitors = display.get_monitors()
+    scales = []
+    for i in range(monitors.get_n_items()):
+        monitor = monitors.get_item(i)
+        scales.append(monitor.get_scale() if hasattr(monitor, "get_scale") else monitor.get_scale_factor())
+    if not whole_pixel_text(settings.props.gtk_font_rendering == Gtk.FontRendering.AUTOMATIC, scales):
+        return False
+    style = settings.props.gtk_xft_hintstyle
+    settings.props.gtk_font_rendering = Gtk.FontRendering.MANUAL
+    settings.props.gtk_xft_antialias = 1
+    settings.props.gtk_xft_hinting = 1
+    settings.props.gtk_xft_hintstyle = style if style in ("hintslight", "hintmedium", "hintfull") else "hintslight"
+    settings.props.gtk_hint_font_metrics = True
+    return True
+
+
 class Look:
     """The installed stylesheet, made again when the theme or the accent changes."""
 
@@ -426,6 +456,7 @@ class Look:
         display = Gdk.Display.get_default()
         if display:
             Gtk.StyleContext.add_provider_for_display(display, self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            crisp_text(display)
         self.refresh()
 
     def refresh(self):
