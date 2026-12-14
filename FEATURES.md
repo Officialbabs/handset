@@ -163,6 +163,19 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 - **Remembered sizes:** each phone's window reopens at its last size. App windows share one size:
   the last size given to any of them, starting at 90% of the screen's height. Android apps in
   desktop layout share a wide one, starting at their screen's own size.
+- **Phone view or Desktop view (Android):** a checked choice in the whole phone's menu, kept for
+  each phone (`"desktop_view_phones"` in `settings.json`).
+  - **Phone view:** the phone's own screen, as above.
+  - **Desktop view:** a virtual display of its own, at desktop layout's size and density, with the
+    system's own parts (scrcpy's `vd_system_decorations`). On Android 17, scrcpy's server 5.1
+    lets Android switch it to desktop mode: a taskbar and apps in freeform windows, where the
+    phone supports Android's desktop. Older Android shows its launcher for second screens.
+  - **Like an app in desktop layout:** it resizes with the window, the pointer is a real mouse,
+    and Esc or the mouse's back button goes back. Middle-click or Home goes to its own home, and
+    its recents are its own.
+  - **Its apps kept:** closing the window or going back to Phone view moves the apps open on it
+    to the phone's screen (`vd_destroy_content=false`).
+  - **Its own size,** remembered apart from the phone view's.
 - **Click to wake:** clicking a sleeping phone's window wakes the phone.
 - **Phone screen off (Android):** the brightness button in the options pill, Phone screen off in the
   phone's menu, or **Ctrl+Shift+O** turns the phone's own display off while the window keeps showing and

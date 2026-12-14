@@ -146,7 +146,7 @@ class DesktopLayoutTest(unittest.TestCase):
     and its size kept apart from the phone-shaped app windows'."""
 
     def window(self, settings, app="org.example.chat"):
-        holder = SimpleNamespace(settings=settings, desktop_layout=False,
+        holder = SimpleNamespace(settings=settings, desktop_layout=False, desktop_view=False,
                                  phone_app=SimpleNamespace(phone_id="phone1", app=app))
         holder.wants = lambda: Window.wants_desktop_layout(holder)
         holder.key = lambda: Window.size_key(holder, "phone1")
@@ -229,3 +229,38 @@ class FlexibleDisplayTest(unittest.TestCase):
         holder.device.flex = False  # the phone's own layout: the window keeps the phone's shape
         Window._fill_room(holder)
         self.assertEqual(len(asked), 1)
+
+
+class DesktopViewTest(unittest.TestCase):
+    """The whole phone's window shows its screen, or its desktop (Desktop view): kept by phone,
+    an Android phone's only, with a size of its own."""
+
+    def window(self, settings, platform="android"):
+        holder = SimpleNamespace(settings=settings, phone_app=None, desktop_layout=False, desktop_view=False,
+                                 device=None)
+        phone = SimpleNamespace(id="phone1", platform=platform)
+        holder.wants = lambda: Window.wants_desktop_view(holder, phone)
+        holder.key = lambda: Window.size_key(holder, "phone1")
+        return holder
+
+    def test_by_phone(self):
+        self.assertFalse(self.window({}).wants())
+        self.assertTrue(self.window({"desktop_view_phones": ["phone1"]}).wants())
+        self.assertFalse(self.window({"desktop_view_phones": ["phone2"]}).wants())
+
+    def test_android_only(self):
+        self.assertFalse(self.window({"desktop_view_phones": ["phone1"]}, "ios").wants())
+
+    def test_not_an_apps_window(self):
+        holder = self.window({"desktop_view_phones": ["phone1"]})
+        holder.phone_app = SimpleNamespace(phone_id="phone1", app="org.example.chat")
+        self.assertFalse(holder.wants())
+
+    def test_its_own_size_and_screen(self):
+        holder = self.window({})
+        self.assertEqual(holder.key(), "phone1")
+        holder.desktop_view = True
+        self.assertEqual(holder.key(), "phone1/desktop")
+        self.assertFalse(Window.own_screen(holder))  # nothing open yet
+        holder.device = SimpleNamespace(package=None)
+        self.assertTrue(Window.own_screen(holder))

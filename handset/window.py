@@ -101,6 +101,8 @@ SCREEN_SHARE = 0.9
 APPS_SIZE = "apps"
 # An Android app's window in desktop layout (android.desktop_display): wide, so a size of its own.
 APPS_DESKTOP_SIZE = "apps-desktop"
+# A phone's window in Desktop view, its size kept as "<phone id>/desktop".
+DESKTOP_VIEW = "desktop"
 # Sizes kept from this on are the person's own (before, the default was smaller): settings.
 SIZES_SINCE = 2
 # Above the phone, the room its options pill sits in; the pill opens in a row where the window
@@ -310,6 +312,7 @@ class Window(Adw.ApplicationWindow):
         self.filling = False
         self.android_shape: bodies.Body | None = None  # what the Android phone said of its shape
         self.desktop_layout = False  # an Android app's window: laid out as on a computer (wide)
+        self.desktop_view = False  # an Android phone's window showing its desktop, not its screen
         self.relaid = False  # its layout changed from its menu: the window takes that layout's size
         self.dialling: str | None = None  # an Android phone being connected over Wi-Fi for this window
         self.dialled_at = -60.0
@@ -396,15 +399,25 @@ class Window(Adw.ApplicationWindow):
             debug("the window keeps Handset's id:", error)
 
     def own_screen(self) -> bool:
-        """Whether this window shows an app on a screen of its own (no edges to swipe from)."""
-        return bool(self.phone_app) and self.device is not None and hasattr(self.device, "package")
+        """Whether this window shows a screen of its own on the phone (an app's, or the phone's
+        desktop): no edges to swipe from."""
+        return (bool(self.phone_app) or self.desktop_view) and self.device is not None \
+            and hasattr(self.device, "package")
 
     def size_key(self, phone_id: str | None) -> str | None:
         """What this window's size is remembered by: its phone; an app's window, the one size app
         windows share (sized once, every app opens so), one for those in desktop layout."""
         if self.phone_app:
             return APPS_DESKTOP_SIZE if self.desktop_layout else APPS_SIZE
+        if self.desktop_view and phone_id:
+            return f"{phone_id}/{DESKTOP_VIEW}"
         return phone_id
+
+    def wants_desktop_view(self, phone) -> bool:
+        """An Android phone's window showing its desktop (Desktop view in its menu): kept in
+        Handset's settings by phone."""
+        return bool(phone and phone.platform == "android" and not self.phone_app
+                    and phone.id in self.settings.get("desktop_view_phones", []))
 
     def wants_desktop_layout(self) -> bool:
         """An Android app's window in desktop layout: unless switched off in Handset's settings
@@ -641,6 +654,9 @@ class Window(Adw.ApplicationWindow):
         desktop_layout = Gio.SimpleAction.new_stateful("desktop-layout", None, GLib.Variant("b", True))
         desktop_layout.connect("change-state", self._desktop_layout_switched)
         self.add_action(desktop_layout)
+        view = Gio.SimpleAction.new_stateful("phone-view", GLib.VariantType.new("s"), GLib.Variant("s", "phone"))
+        view.connect("change-state", self._phone_view_switched)
+        self.add_action(view)
         self._action("pair-iphone", lambda _a, _p: self._pair_iphone())
         self._action("pin", lambda _a, _p: self._pin_this(True))
         self._action("unpin", lambda _a, _p: self._pin_this(False))
@@ -844,6 +860,14 @@ class Window(Adw.ApplicationWindow):
             if camera:
                 menu.append_submenu("Use camera as webcam", camera)
         else:
+            if self.phone and self.phone.platform == "android":
+                # Its screen as it is, or its desktop: one or the other, checked.
+                self.lookup_action("phone-view").set_state(
+                    GLib.Variant("s", DESKTOP_VIEW if self.desktop_view else "phone"))
+                views = Gio.Menu()
+                views.append("Phone view", "win.phone-view::phone")
+                views.append("Desktop view", f"win.phone-view::{DESKTOP_VIEW}")
+                menu.append_section(None, views)
             menu.append("Phone apps…", "win.phone-apps")
             menu.append("Phone files…", "win.phone-files")
             menu.append("Take a screenshot", "win.screenshot")
@@ -892,6 +916,26 @@ class Window(Adw.ApplicationWindow):
         if self.size_timer:
             GLib.source_remove(self.size_timer)
         self._remember_size()  # this layout's size, before the window takes the other's
+        self.relaid = True
+        self._close_phone()
+        self._open()
+
+    def _phone_view_switched(self, action: Gio.SimpleAction, value: GLib.Variant):
+        """The phone's screen as it is, or its desktop (a screen of its own, wide, with the
+        system's launcher and, on Android 17, its taskbar and windows): kept by phone, and the
+        window opened again in it."""
+        action.set_state(value)
+        desktop = value.get_string() == DESKTOP_VIEW
+        if not self.phone or self.phone_app or desktop == self.desktop_view:
+            return
+        phones = [p for p in self.settings.get("desktop_view_phones", []) if p != self.phone.id]
+        if desktop:
+            phones.append(self.phone.id)
+        self.settings["desktop_view_phones"] = phones
+        save_settings(self.settings)
+        if self.size_timer:
+            GLib.source_remove(self.size_timer)
+        self._remember_size()  # this view's size, before the window takes the other's
         self.relaid = True
         self._close_phone()
         self._open()
@@ -1292,10 +1336,32 @@ class Window(Adw.ApplicationWindow):
             self._show_status("phone-symbolic", f"Opening {self.phone_app.name}…", "")
             self._expect_picture()
             return GLib.SOURCE_REMOVE
+        self.desktop_view = self.wants_desktop_view(self.phone)
+        if self.desktop_view:
+            desktop = android.desktop_display(self._monitor(), self._monitor_scale(), SCREEN_SHARE, CONTROLS)
+            self.device = android.AppScreen(link, None, self._frame, self._turned, self._touch_changed,
+                                            self._video_ended, self._awake_changed, fps=self._monitor_rate(),
+                                            desktop=desktop)
+            self._turned()
+            saved = self.settings.get("sizes", {}).get(self.size_key(self.phone.id))
+            longer = saved if isinstance(saved, int) and saved > 0 else max(desktop[:2]) / self._monitor_scale()
+            shape, rotation = self._shape()
+            if not (self.is_maximized() or self.is_fullscreen()):
+                self.set_default_size(*window_size(shape, rotation, self._monitor(), longer))
+            self.relaid = False
+            self.device.start()
+            self._show_at()
+            self._show_status("phone-symbolic", f"Opening {name}'s desktop…", "")
+            self._expect_picture()
+            return GLib.SOURCE_REMOVE
         self.device = android.Android(link, self._frame, self._turned, self._touch_changed,
                                       self._video_ended, self._awake_changed, edge=edge,
                                       fps=self._monitor_rate())
         self._turned()
+        if self.relaid:  # back from Desktop view: the size the phone's own screen was given
+            self.relaid = False
+            if not (self.is_maximized() or self.is_fullscreen()):
+                self._take_size(self.phone.id)
         self.device.start()
         self._show_at()
         if link.awake:
@@ -1974,7 +2040,8 @@ class Window(Adw.ApplicationWindow):
                       and self.stack.get_visible_child_name() == "screen" and self.picture.is_dark())
         if hidden and self.own_screen() and self.phone:
             # An app's own screen is black while the phone is locked; its PIN goes to the phone.
-            self.hidden.set_label(f"{self.phone.name} is locked.\nUnlock it to use {self.phone_app.name} here.")
+            using = self.phone_app.name if self.phone_app else "its desktop"
+            self.hidden.set_label(f"{self.phone.name} is locked.\nUnlock it to use {using} here.")
         if hidden != self.hidden.get_visible():
             debug("PIN pad note", "shown" if hidden else "hidden")
             self.hidden.set_visible(hidden)

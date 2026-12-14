@@ -655,6 +655,28 @@ class AppScreenTest(FakeAdb):
         self.assertEqual(self.control_said("touch")[0]["size"], [1400, 800])
         self.assertEqual(turned[-1], (320, 2000))
 
+    def test_the_phones_desktop(self):
+        """Desktop view: a wide, flexible screen of its own with the system's parts (its launcher,
+        a taskbar on Android 17), no app started, its apps kept when it closes."""
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), None, frames.append, lambda: None,
+                           touch.append, ended.append, desktop=(1024, 640, 160))
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            self.assertEqual(ended, [])
+            screen.key("home")
+            spin(lambda: self.control_said("key"))
+        finally:
+            screen.stop()
+        started = next(a[1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "Server" in a[1])
+        for option in ("new_display=1024x640/160 ", "flex_display=true ", "vd_system_decorations=true ",
+                       "vd_destroy_content=false "):
+            self.assertIn(option, started)
+        self.assertEqual(self.control_said("start_app"), [])
+        self.assertEqual([k["code"] for k in self.control_said("key")], [3, 3])  # home, down and up
+        self.assertTrue(screen.mouse)
+
     def test_no_mouse_in_phone_layout(self):
         """An app in its phone layout keeps the pointer a finger: no hovers, no right button."""
         frames, touch, ended = [], [], []

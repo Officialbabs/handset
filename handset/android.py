@@ -1250,6 +1250,7 @@ KEYCODES = {
     "space": 62, "up": 19, "down": 20, "left": 21, "right": 22, "move_home": 122, "move_end": 123,
     "volume_up": 24, "volume_down": 25,
 }
+DESKTOP_KEYS = {"home": 3, "recents": 187}  # the phone's desktop's own (Desktop view)
 MOST_TEXT = 300  # bytes of text in one message
 
 
@@ -1548,11 +1549,16 @@ class AppScreen:
         width, height = self.size
         # The phone's density unless in desktop layout (scrcpy's own, scaled from the phone's).
         density = f"/{self.desktop[2]}" if self.desktop else ""
+        # An app's screen shows that app alone. The phone's desktop has the system's own parts
+        # (its launcher, and on Android 17 its desktop: a taskbar and windows), and the apps on
+        # it go back to the phone's screen when it closes.
+        decorations = ("vd_system_decorations=true vd_destroy_content=false" if self.package is None
+                       else "vd_system_decorations=false")
         options = (f"scid={scid} log_level=info tunnel_forward=true audio=false control=true cleanup=false "
                    f"clipboard_autosync=false send_device_meta=false {STREAM} "
                    "send_dummy_byte=true video_codec=h264 max_size=0 "
                    f"video_bit_rate={bit_rate(serial)} max_fps={self.fps} new_display={width}x{height}{density} "
-                   f"{'flex_display=true ' if self.flex else ''}vd_system_decorations=false display_ime_policy=hide")
+                   f"{'flex_display=true ' if self.flex else ''}{decorations} display_ime_policy=hide")
         command = adb_command(serial, "shell", f"CLASSPATH={PHONE_SERVER} app_process / "
                                                f"com.genymobile.scrcpy.Server {self.version} {options}")
         try:
@@ -1591,10 +1597,11 @@ class AppScreen:
                 started = True
                 self.shown = said
                 # The server knows its display only once the video starts; the app goes on it then.
-                if self.task is None:
+                if self.task is not None:
+                    if not self._take_task():
+                        return
+                elif self.package:  # (the phone's desktop starts no app: its launcher's there)
                     self._send(start_app_message(self.package))
-                elif not self._take_task():
-                    return
                 GLib.idle_add(self._touch_ready)
         except OSError:
             pass
@@ -1815,8 +1822,9 @@ class AppScreen:
         self._send(touch_message(UP, *self._at(x1, y1), self.shown))
 
     def key(self, name: str):
-        """The keys an app takes; the phone's own (home, recents, its shade) aren't on this screen."""
-        code = KEYCODES.get(name)
+        """The keys an app takes; the phone's own (home, recents, its shade) aren't on an app's
+        screen. The phone's desktop has its own home and recents."""
+        code = KEYCODES.get(name) or (DESKTOP_KEYS.get(name) if self.package is None else None)
         if code:
             self._send(key_messages(code))
 

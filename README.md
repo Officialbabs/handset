@@ -152,6 +152,14 @@ the phone's screen is the phone's: drags, double taps and long presses go to it.
 with no rim; the pill comes in at the top while the pointer is near it. F11 again, or the pill's
 button, leaves it. A maximized window is on black too.
 
+**Phone view or Desktop view** (Android, in the phone's menu): Phone view shows the phone's screen
+as it is. Desktop view shows the phone's desktop instead, on a wide screen of its own at this
+computer's scale: on Android 17 that's Android's desktop, with its taskbar and apps in windows
+(where the phone allows it), and on older Android the launcher Android gives a second screen. It
+resizes with the window, the pointer is a real mouse there, and middle-click or Home goes to its
+home. Apps left open on it go back to the phone's screen when it closes. The choice is kept for
+each phone.
+
 - **Mouse:** the pointer works as a finger. Press, drag and release as on the glass, and hold for a
   long press.
 - **Scrolling:** on Android the wheel and the touchpad scroll as a mouse does on the phone (scroll
