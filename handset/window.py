@@ -89,6 +89,8 @@ PICTURE_TRIES = 3
 
 # A middle-button press that moves further than this drags the window instead of going home.
 MOVE_SLOP = 6
+# A window settled at a new size this long, an app's flexible display is resized to fill it.
+FLEX_MS = 250
 # A real mouse's pointer (an app in desktop layout) reaches the phone at most this often.
 HOVER_MS = 16
 # GTK's numbers for a mouse's side buttons, back and forward.
@@ -339,6 +341,7 @@ class Window(Adw.ApplicationWindow):
         self.pad_history: list[tuple[int, float, float]] = []  # its last moves: (event time, dx, dy)
         self.pointer = (0.0, 0.0)
         self.hover_timer = 0
+        self.flex_timer = 0
         self.secondary_at: tuple[float, float] | None = None  # a right-click held as the app's own
         self.finger: tuple[float, float] | None = None
         self.press_started = 0.0
@@ -778,6 +781,7 @@ class Window(Adw.ApplicationWindow):
         self.floating.set_reveal_child(full)
         if full:
             self._float_later()
+        self._room_changed()
 
     def _hovering(self, y: float):
         """Full screen, the pointer near the top shows the pill; away, it goes a moment later."""
@@ -1675,6 +1679,10 @@ class Window(Adw.ApplicationWindow):
     def _turned(self):
         width, height = self.device.shown
         self.frame.set_ratio(width / height)
+        if self._flexible():  # resized to the window (or turned in it): the window stays as it is
+            self._shape()
+            GLib.timeout_add(300, self._sync_shown_size)
+            return
         # The window takes the phone's shape and turns with it, keeping the size the person gave
         # it as far as the monitor allows, unless they made it fill the screen.
         longer = self._screen_longer()
@@ -1684,6 +1692,8 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add(300, self._sync_shown_size)  # once the window has turned
 
     def _touch_changed(self, live: bool):
+        if live:
+            self._room_changed()  # the app's display to the window it opened in, pixel for pixel
         if not live:
             self.toasts.add_toast(Adw.Toast(title="Touches go in one gesture at a time on this phone"))
 
@@ -1703,10 +1713,32 @@ class Window(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _resized(self, *_args):
-        """The person resized it (or it turned with the phone): remembered a moment later."""
+        """The person resized it (or it turned with the phone): remembered a moment later, and
+        an app's flexible display made to fill it."""
         if self.size_timer:
             GLib.source_remove(self.size_timer)
         self.size_timer = GLib.timeout_add(600, self._remember_size)
+        self._room_changed()
+
+    def _flexible(self) -> bool:
+        """An app's display that resizes with the window (desktop layout): the window keeps the
+        size it's given, and the app lays itself out again in it."""
+        return bool(getattr(self.device, "flex", False)) and self.own_screen()
+
+    def _room_changed(self):
+        if self._flexible():
+            if self.flex_timer:
+                GLib.source_remove(self.flex_timer)
+            self.flex_timer = GLib.timeout_add(FLEX_MS, self._fill_room)
+
+    def _fill_room(self):
+        """The app's display made the size of the room its screen has, in the monitor's pixels."""
+        self.flex_timer = 0
+        width, height = self.body.get_width() - 2 * bodies.RIM, self.body.get_height() - 2 * bodies.RIM
+        if self._flexible() and width > 0 and height > 0:
+            scale = self.picture.scale()
+            self.device.resize(width * scale, height * scale)
+        return GLib.SOURCE_REMOVE
 
     def _remember_size(self):
         """This phone's window size, for next time."""
@@ -1719,7 +1751,8 @@ class Window(Adw.ApplicationWindow):
             longer = self._screen_longer()
             if longer:
                 self.settings["sizes"][key] = round(longer)
-            self._keep_shape()
+            if not self._flexible():
+                self._keep_shape()
         self.settings["maximized"][key] = maximized
         save_settings(self.settings)
         return GLib.SOURCE_REMOVE
@@ -1771,6 +1804,10 @@ class Window(Adw.ApplicationWindow):
     def _closing(self, _window):
         if self.size_timer:
             GLib.source_remove(self.size_timer)
+        for timer in (self.flex_timer, self.hover_timer):
+            if timer:
+                GLib.source_remove(timer)
+        self.flex_timer = self.hover_timer = 0
         self._remember_size()
         app = self.get_application()
         # An iPhone app's window: the iPhone home first, its screen handed back once that's done.

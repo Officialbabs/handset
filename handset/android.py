@@ -1233,8 +1233,10 @@ def app_versions(serial: str) -> dict[str, str]:
         return {}
 
 
-# scrcpy's control socket takes these (big-endian): keys, text, touches, and an app to start.
-INJECT_KEYCODE, INJECT_TEXT, INJECT_TOUCH, START_APP, RESET_VIDEO = 0, 1, 2, 16, 17
+# scrcpy's control socket takes these (big-endian): keys, text, touches, an app to start, and a
+# flexible display's new size.
+INJECT_KEYCODE, INJECT_TEXT, INJECT_TOUCH, START_APP, RESET_VIDEO, RESIZE_DISPLAY = 0, 1, 2, 16, 17, 21
+SMALLEST_DISPLAY = 320  # pixels either way: a window made smaller shows the display scaled down
 DOWN, UP, MOVE = 0, 1, 2
 FINGER = -2  # scrcpy's "generic finger" pointer
 # Its mouse: a hover, or a press of any button but the first, reaches Android as a real mouse's
@@ -1316,6 +1318,20 @@ def combo_command(letter: str, shift: bool = False) -> str:
     """The same as a shell command (Android 13 and later)."""
     keys = ["KEYCODE_CTRL_LEFT"] + (["KEYCODE_SHIFT_LEFT"] if shift else []) + [f"KEYCODE_{letter.upper()}"]
     return "input keycombination " + " ".join(keys)
+
+
+def resize_message(width: int, height: int) -> bytes:
+    """A flexible display (scrcpy's flex_display) made `width` × `height` pixels."""
+    return struct.pack(">BHH", RESIZE_DISPLAY, width, height)
+
+
+def display_pixels(width: float, height: float) -> tuple[int, int]:
+    """A display's size for room this many pixels: no smaller than SMALLEST_DISPLAY, in
+    multiples of 8 (as video encoders take), within what one message carries."""
+    def side(n: float) -> int:
+        return min(max(int(n), SMALLEST_DISPLAY), 0xFFF8) // 8 * 8
+
+    return side(width), side(height)
 
 
 def key_messages(code: int) -> bytes:
@@ -1426,6 +1442,10 @@ class AppScreen:
         # app's own (its menus).
         self.mouse = desktop is not None
         self.buttons = 0  # the mouse's buttons held (but its first, a finger's)
+        # In desktop layout its display resizes with the window (scrcpy's flex_display), the app
+        # laying itself out again as in a resized desktop window.
+        self.flex = desktop is not None
+        self.asked: tuple[int, int] | None = None  # the size last asked of it
         self.stopped = False
         self.problem: str | None = None  # what the server said went wrong
 
@@ -1532,7 +1552,7 @@ class AppScreen:
                    f"clipboard_autosync=false send_device_meta=false {STREAM} "
                    "send_dummy_byte=true video_codec=h264 max_size=0 "
                    f"video_bit_rate={bit_rate(serial)} max_fps={self.fps} new_display={width}x{height}{density} "
-                   "vd_system_decorations=false display_ime_policy=hide")
+                   f"{'flex_display=true ' if self.flex else ''}vd_system_decorations=false display_ime_policy=hide")
         command = adb_command(serial, "shell", f"CLASSPATH={PHONE_SERVER} app_process / "
                                                f"com.genymobile.scrcpy.Server {self.version} {options}")
         try:
@@ -1565,10 +1585,8 @@ class AppScreen:
                     self.decoder.push(packet)
                     continue
                 debug("app video", said)
-                if started:
-                    if tuple(said) != tuple(self.shown):  # resized: the window takes its new shape
-                        self.shown = said
-                        GLib.idle_add(self.on_turned)
+                if started:  # the app turned its screen, or the display was resized
+                    GLib.idle_add(self._new_size, tuple(said))
                     continue
                 started = True
                 self.shown = said
@@ -1666,14 +1684,18 @@ class AppScreen:
             self.on_touch(True)
         return GLib.SOURCE_REMOVE
 
-    def _frame(self, texture):
-        native = self.decoder.native
-        if native and native != self.shown:
-            # The app turned its screen (a video, a game): the same screen, sideways.
-            self.shown = native
+    def _new_size(self, size: tuple[int, int]):
+        """The stream says its picture's new size: the app turned its screen (a video, a game),
+        or its display was resized. The same screen, a new shape."""
+        self.asked = None
+        if not self.stopped and size != tuple(self.shown):
             if self.pressed:
                 self.release()
+            self.shown = size
             self.on_turned()
+        return GLib.SOURCE_REMOVE
+
+    def _frame(self, texture):
         self.on_frame(texture)
 
     def _decoder_broken(self):
@@ -1719,6 +1741,20 @@ class AppScreen:
         if self.live_touch and self.pressed:
             self.finger = self._at(x, y)
             self._send(touch_message(MOVE, *self.finger, self.shown))
+
+    def resize(self, width: float, height: float) -> bool:
+        """Its display made about `width` × `height` pixels (display_pixels): the video comes back
+        at the new size. False when it can't be (not flexible, not started) or already is."""
+        if not (self.flex and self.control and self.live_touch):
+            return False
+        size = display_pixels(width, height)
+        shown = tuple(self.shown)
+        if size == self.asked or (abs(size[0] - shown[0]) <= 8 and abs(size[1] - shown[1]) <= 8):
+            return False  # asked already, or as good as it is
+        self.asked = size
+        debug("app display resized to", size)
+        self._send(resize_message(*size))
+        return True
 
     def hover(self, x: int, y: int):
         """The pointer over (x, y), no button down: what's under it lights up, as for a mouse."""

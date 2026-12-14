@@ -129,7 +129,7 @@ class FullScreenTest(unittest.TestCase):
                                 fullscreen_button=SimpleNamespace(set_icon_name=lambda name: None,
                                                                   set_tooltip_text=lambda text: None),
                                 controls=controls, above=above, floating=floating, float_timer=0,
-                                _float_later=lambda: None)
+                                _float_later=lambda: None, _room_changed=lambda: None)
         Window._fullscreen_changed(shown)
         self.assertEqual((bare, above.visible, floating.child, floating.revealed), ([True], False, controls, True))
         full[0] = False
@@ -211,3 +211,21 @@ class RealMouseTest(unittest.TestCase):
         holder.finger = (1.0, 1.0)  # a finger down: no hover
         Window._hover(holder)
         self.assertEqual(len(sent), 1)
+
+
+class FlexibleDisplayTest(unittest.TestCase):
+    """An app's display in desktop layout fills its window: the room inside the rim, in the
+    monitor's pixels."""
+
+    def test_the_room_in_the_monitors_pixels(self):
+        asked = []
+        holder = SimpleNamespace(device=SimpleNamespace(flex=True, resize=lambda w, h: asked.append((w, h))),
+                                 flex_timer=7, own_screen=lambda: True,
+                                 body=SimpleNamespace(get_width=lambda: 704, get_height=lambda: 404),
+                                 picture=SimpleNamespace(scale=lambda: 2.0))
+        holder._flexible = lambda: Window._flexible(holder)
+        Window._fill_room(holder)
+        self.assertEqual((asked, holder.flex_timer), ([(1400.0, 800.0)], 0))
+        holder.device.flex = False  # the phone's own layout: the window keeps the phone's shape
+        Window._fill_room(holder)
+        self.assertEqual(len(asked), 1)

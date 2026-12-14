@@ -627,6 +627,34 @@ class AppScreenTest(FakeAdb):
                                 (android.DOWN, None, None, None, 50, 60),
                                 (android.UP, None, None, None, 50, 60)])
 
+    def test_its_display_resized_with_the_window(self):
+        """In desktop layout its display is flexible: resized, the video comes back at the new size
+        (in multiples of 8, never tiny), and touches go in that size."""
+        frames, touch, ended, turned = [], [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), "org.example.chat", frames.append,
+                           lambda: turned.append(tuple(screen.shown)), touch.append, ended.append,
+                           desktop=(1024, 640, 160))
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            self.assertFalse(screen.resize(1027, 645))  # as good as it is
+            self.assertTrue(screen.resize(1405.5, 803))
+            self.assertFalse(screen.resize(1400, 800))  # asked already
+            spin(lambda: turned, seconds=20)
+            self.assertEqual(turned, [(1400, 800)])
+            screen.press(1300, 700)
+            screen.release()
+            spin(lambda: len(self.control_said("touch")) >= 2)
+            self.assertTrue(screen.resize(100, 2000))
+            spin(lambda: len(turned) > 1, seconds=20)
+        finally:
+            screen.stop()
+        started = next(a[1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and "Server" in a[1])
+        self.assertIn(" flex_display=true ", started)
+        self.assertEqual([m["size"] for m in self.control_said("resize")], [[1400, 800], [320, 2000]])
+        self.assertEqual(self.control_said("touch")[0]["size"], [1400, 800])
+        self.assertEqual(turned[-1], (320, 2000))
+
     def test_no_mouse_in_phone_layout(self):
         """An app in its phone layout keeps the pointer a finger: no hovers, no right button."""
         frames, touch, ended = [], [], []
@@ -635,7 +663,8 @@ class AppScreenTest(FakeAdb):
         screen.start()
         try:
             spin(lambda: (touch and frames) or ended, seconds=20)
-            self.assertFalse(screen.mouse)
+            self.assertFalse(screen.mouse or screen.flex)
+            self.assertFalse(screen.resize(800, 800))
             screen.hover(300, 200)
             screen.mouse_button(android.BUTTON_SECONDARY, True, 300, 200)
             screen.press(50, 60)

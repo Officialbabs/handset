@@ -302,8 +302,11 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
     what's under it (at most every 16 ms), and right-click is the app's own secondary click, so an
     app's context menu opens. Esc or the mouse's back button goes back instead. The left button
     still acts as a finger, as scrcpy's server sends a first-button-only press.
-  - **Fixed size:** scrcpy's server 3.3 can't resize a virtual display, so resizing the window
-    scales the app's screen.
+  - **Resizes with its window:** the display is flexible (scrcpy's `flex_display`). Once the
+    window settles at a new size (250 ms), or goes maximized or full screen, the display is
+    resized to fill it, one display pixel to each monitor pixel, and the app lays itself out
+    again as in a resized desktop window. The window keeps the size it was given. The display is
+    never under 320 pixels either way, and sizes go in multiples of 8.
 - **Closing the window closes the app.**
 - **When the phone is locked,** the app's display sleeps with it. The window wakes the phone and
   asks the user to unlock it.

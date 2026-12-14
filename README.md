@@ -226,9 +226,10 @@ with the phone button first among its options (it opens the whole phone).
   - **Desktop layout:** that screen is wide (16:10) and at this computer's own scale, so apps lay
     out as they do on a tablet or a computer: side-by-side panes, wider lists, more on screen.
     Apps made only for phones may show at phone width in the middle. **Desktop layout** in an
-    app's window menu (right-click) puts that one app back in its phone layout, and **Android
-    apps in desktop layout** in Handset's settings does it for all of them. The screen is made
-    when the window opens: resizing the window scales it.
+    app's window menu (the options pill, or right-click its rim) puts that one app back in its
+    phone layout, and **Android apps in desktop layout** in Handset's settings does it for all of
+    them. The screen resizes with the window: make the window wider, maximize it or go full
+    screen, and the app lays itself out again to fill it.
   - The phone's own screen carries on as it was, and an app that was open there moves over.
   - Closing the window closes the app.
   - The app's screen sleeps with the phone and stays dark while the phone is locked. The window
