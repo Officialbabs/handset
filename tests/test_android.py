@@ -2,12 +2,14 @@
 asks uinput and `input` for, and the live video and touchscreen against a stand-in adb."""
 
 import json
+import subprocess
 import socket
 import struct
 import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from gi.repository import GLib
 
@@ -676,6 +678,65 @@ class AppScreenTest(FakeAdb):
         self.assertEqual(self.control_said("start_app"), [])
         self.assertEqual([k["code"] for k in self.control_said("key")], [3, 3])  # home, down and up
         self.assertTrue(screen.mouse)
+
+    def test_handsets_own_desktop(self):
+        """Desktop view where Android 17 would copy the phone's screen to a new one: a screen with
+        no system parts, freeform windows, apps opened onto it, no home or recents of its own."""
+        for name in ("mirror", "freeform"):
+            open(os.path.join(self.tmp.name, name), "w").close()
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), None, frames.append, lambda: None,
+                           touch.append, ended.append, desktop=(1024, 640, 160))
+        self.assertFalse(screen.open_app("org.example.chat"))  # not open yet
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            self.assertEqual(ended, [])
+            self.assertTrue(screen.own_desktop and screen.windows)
+            self.assertTrue(screen.open_app("org.example.chat"))
+            spin(lambda: self.control_said("start_app"))
+            screen.key("home")
+            screen.key("back")
+            spin(lambda: self.control_said("key"))
+        finally:
+            screen.stop()
+        logged = [a[1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and len(a) > 1]
+        started = next(a for a in logged if "Server" in a)
+        for option in ("flex_display=true ", "vd_system_decorations=false ", "vd_destroy_content=false "):
+            self.assertIn(option, started)
+        made = next(n for n in logged if n.startswith("cmd window set-display-windowing-mode"))
+        self.assertTrue(made.endswith(f" {android.FREEFORM}"), made)
+        self.assertIn(f"-d {screen.display} ", made)
+        self.assertEqual([m["package"] for m in self.control_said("start_app")], ["org.example.chat"])
+        self.assertEqual({k["code"] for k in self.control_said("key")}, {4})  # back only: no home here
+
+    def test_handsets_own_desktop_without_windows(self):
+        """A phone with no freeform windows: Handset's own desktop all the same (apps fill it), its
+        display left as it is."""
+        open(os.path.join(self.tmp.name, "mirror"), "w").close()
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), None, frames.append, lambda: None,
+                           touch.append, ended.append, desktop=(1024, 640, 160))
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            self.assertTrue(screen.own_desktop)
+            self.assertFalse(screen.windows)
+        finally:
+            screen.stop()
+        logged = [a[1] for a in self.logged("log.jsonl") if a[:1] == ["shell"] and len(a) > 1]
+        self.assertFalse(any(n.startswith("cmd window") for n in logged))
+
+    def test_what_desktop_view_can_be(self):
+        """phone_desktop reads Android's version, its mirroring and its freeform windows."""
+        cases = {"36\n1\n1\nfalse": (False, False), "37\nnull\n0\nfalse": (False, False),
+                 "37\n0\n1\ntrue": (False, False), "37\n1\n0\nfalse": (True, False),
+                 "37\n1\n1\nfalse": (True, True), "37\n1\nnull\ntrue": (True, True), "": (False, False)}
+        for said, wanted in cases.items():
+            with mock.patch.object(android, "shell", return_value=said):
+                self.assertEqual(android.phone_desktop("FAKE7"), wanted, said)
+        with mock.patch.object(android, "shell", side_effect=subprocess.TimeoutExpired("adb", 10)):
+            self.assertEqual(android.phone_desktop("FAKE7"), (False, False))
 
     def test_no_mouse_in_phone_layout(self):
         """An app in its phone layout keeps the pointer a finger: no hovers, no right button."""

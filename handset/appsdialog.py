@@ -160,7 +160,11 @@ class AppsDialog(Adw.Dialog):
         return PhoneApp(self.phone.id, self.phone.name, self.phone.platform, app, name)
 
     def _open(self, name: str, app: str):
-        self.window.get_application().open_app(self.phone.id, app, self._phone_app(name, app))
+        """In a window of its own, or on the phone's desktop where this list was asked for there
+        (Handset's own: Desktop view where the phone has none)."""
+        opens_here = getattr(self.window, "open_here", None)
+        if not (opens_here and opens_here(app, name)):
+            self.window.get_application().open_app(self.phone.id, app, self._phone_app(name, app))
         self.close()
 
     def _pin_toggled(self, pin: Gtk.ToggleButton, name: str, app: str):

@@ -153,12 +153,15 @@ with no rim; the pill comes in at the top while the pointer is near it. F11 agai
 button, leaves it. A maximized window is on black too.
 
 **Phone view or Desktop view** (Android, in the phone's menu): Phone view shows the phone's screen
-as it is. Desktop view shows the phone's desktop instead, on a wide screen of its own at this
-computer's scale: on Android 17 that's Android's desktop, with its taskbar and apps in windows
-(where the phone allows it), and on older Android the launcher Android gives a second screen. It
-resizes with the window, the pointer is a real mouse there, and middle-click or Home goes to its
-home. Apps left open on it go back to the phone's screen when it closes. The choice is kept for
-each phone.
+as it is. Desktop view shows a desktop instead, on a wide screen of its own at this computer's
+scale. On Android 17 it's Android's desktop, with its taskbar and apps in windows, where the phone
+offers one. Most phones don't, so Handset makes the desktop itself: you open apps there from the
+phone's app list, which appears as it opens and on Home. With Developer options › Enable freeform
+windows on (and the phone restarted once), each app gets a window of its own to move, resize,
+maximise and close. On older Android it's the launcher Android gives a second screen. It resizes
+with the window, the pointer is a real mouse there, and middle-click or Home goes to its home.
+Apps left open on it go back to the phone's screen when it closes. The choice is kept for each
+phone.
 
 - **Mouse:** the pointer works as a finger. Press, drag and release as on the glass, and hold for a
   long press.

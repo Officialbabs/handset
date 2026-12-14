@@ -264,3 +264,89 @@ class DesktopViewTest(unittest.TestCase):
         self.assertFalse(Window.own_screen(holder))  # nothing open yet
         holder.device = SimpleNamespace(package=None)
         self.assertTrue(Window.own_screen(holder))
+
+    def own_desktop(self, windows=True, live=True):
+        """A Desktop view window on Handset's own desktop (the phone has none to show)."""
+        holder = self.window({"desktop_view_phones": ["phone1"]})
+        holder.desktop_view = True
+        holder.opened, holder.said, holder.shown, holder.toasted = [], [], [], []
+        holder.device = SimpleNamespace(package=None, own_desktop=True, windows=windows, live_touch=live,
+                                        awake=True, type_timer=0,
+                                        open_app=lambda app: holder.opened.append(app) or True,
+                                        key=lambda name: holder.said.append(name))
+        holder.say = holder.said.append
+        holder.show_phone_apps = lambda: holder.shown.append(True)
+        holder.toasts = SimpleNamespace(add_toast=holder.toasted.append)
+        holder.type_timer = 0
+        holder.apps_offered = False
+        holder.opens_apps_here = lambda: Window.opens_apps_here(holder)
+        return holder
+
+    def test_apps_open_on_its_own_desktop(self):
+        """Handset's own desktop: the phone's apps open on it, once it's ready; the phone's own
+        desktop (or one not ready) leaves them to windows of their own."""
+        holder = self.own_desktop()
+        self.assertTrue(Window.open_here(holder, "org.example.chat", "Chat"))
+        self.assertEqual(holder.opened, ["org.example.chat"])
+        self.assertEqual(holder.said, ["Opening Chat…"])
+        holder.device.live_touch = False
+        self.assertFalse(Window.open_here(holder, "org.example.chat", "Chat"))
+        holder.device = SimpleNamespace(package=None, own_desktop=False, live_touch=True)
+        self.assertFalse(Window.opens_apps_here(holder))
+        holder.desktop_view = False
+        holder.device = SimpleNamespace(package="org.example.chat", live_touch=True)
+        self.assertFalse(Window.opens_apps_here(holder))
+
+    def test_the_apps_list_opens_them_there(self):
+        """The apps list (Phone apps…) opens an app on Handset's own desktop where it was asked
+        for there, else in a window of its own."""
+        from handset.appsdialog import AppsDialog
+
+        for here in (True, False):
+            opened, own, closed = [], [], []
+            window = SimpleNamespace(open_here=lambda app, name: opened.append(app) or here,
+                                     get_application=lambda: SimpleNamespace(
+                                         open_app=lambda phone_id, app, _phone_app: own.append(app)))
+            dialog = SimpleNamespace(window=window, phone=SimpleNamespace(id="phone1"), close=lambda: closed.append(1),
+                                     _phone_app=lambda name, app: None)
+            AppsDialog._open(dialog, "Chat", "org.example.chat")
+            self.assertEqual((opened, own, closed), (["org.example.chat"], [] if here else ["org.example.chat"], [1]))
+
+    def test_its_home_button_shows_the_apps(self):
+        holder = self.own_desktop()
+        Window._key(holder, "home")
+        self.assertEqual(holder.shown, [True])
+        Window._key(holder, "back")
+        self.assertEqual(holder.said, ["back"])  # (the device's key)
+
+    def test_its_apps_offered_once(self):
+        """Opened, with nothing on it (and so no picture): a page saying so, with its apps to open
+        there, once; with no freeform windows, how to get them."""
+        for windows in (False, True):
+            holder = self.own_desktop(windows=windows)
+            holder.frames_seen, holder.phone, holder.pages = 0, SimpleNamespace(name="Pixie"), []
+            holder._show_status = lambda *a, **k: holder.pages.append((a, k))
+            holder._room_changed = lambda: None
+            holder._offer_apps = lambda: Window._offer_apps(holder)
+            Window._touch_changed(holder, True)
+            Window._touch_changed(holder, True)
+            self.assertEqual(holder.shown, [True])
+            (_icon, title, how), shown = holder.pages[0]
+            self.assertEqual((len(holder.pages), title, shown), (1, "Nothing open on Pixie's desktop", {"apps": True}))
+            self.assertEqual("Enable freeform windows" in how, not windows)
+            self.assertEqual(holder.toasted, [])
+
+    def test_its_tip_over_a_picture(self):
+        """Reopened with a picture already there (and no freeform windows): the tip as a toast."""
+        holder = self.own_desktop(windows=False)
+        holder.frames_seen = 5
+        Window._offer_apps(holder)
+        self.assertEqual(len(holder.toasted), 1)
+        self.assertIn("Enable freeform windows", holder.toasted[0].get_title())
+
+    def test_no_picture_is_fine_there(self):
+        """An empty desktop of Handset's own sends no picture: not a reason to open it again."""
+        holder = self.own_desktop()
+        holder.picture_timer, holder.frames_seen, holder.picture_tries = 1, 0, 0
+        Window._picture_check(holder, 0)
+        self.assertEqual(holder.picture_tries, 0)

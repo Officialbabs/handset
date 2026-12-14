@@ -6,7 +6,7 @@ Dozing… as `dumpsys power` says; the wake key wakes it), `log.jsonl` (what it
 was asked) and `uinput.jsonl` (the virtual touchscreen's commands). scrcpy's server is played too: listing apps
 (APPS), and an app's own screen (new_display=…, its display 7, 8…): the test picture as its
 video, every control message written to `control.jsonl`. `tasks` is what `am stack list` says,
-and `am display move-stack` moves one there (saying so in `events`, the event log). `others`, if there, lists more
+and `am display move-stack` moves one there (saying so in `events`, the event log). `mirror` and `freeform`, if there, make Desktop view Handset's own. `others`, if there, lists more
 connections adb has, one per line: "<serial> <serial number> <seconds to answer getprop>" (another
 phone, or FAKE7 over Wi-Fi); they answer nothing else. Never a real phone."""
 
@@ -590,6 +590,14 @@ def main(args):
             print(SERIAL)
         elif command.startswith("getprop ro.serialno; getprop ro.product.model"):
             print(f"{SERIAL}\nPixel 7\nFake Pixel\n17")  # who it is: its number, model, name and Android
+        elif command.startswith("getprop ro.build.version.sdk; settings get secure mirror_built_in_display"):
+            # What Desktop view can be: Android 17, its desktop offered unless FAKEADB_DIR/mirror
+            # (it copies its screen, as most phones do), freeform windows if FAKEADB_DIR/freeform.
+            mirror = os.path.exists(os.path.join(HERE, "mirror"))
+            freeform = os.path.exists(os.path.join(HERE, "freeform"))
+            print(f"37\n{1 if mirror else 'null'}\n{1 if freeform else 0}\nfalse")
+        elif command.startswith("cmd window set-display-windowing-mode"):
+            pass  # (written down in log.jsonl)
         elif command == "dumpsys battery":
             print("Current Battery Service state:\n  USB powered: true\n  level: 80\n  scale: 100")
         elif command.startswith("cmd package query-activities --brief --components"):

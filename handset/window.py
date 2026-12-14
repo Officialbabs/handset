@@ -313,6 +313,7 @@ class Window(Adw.ApplicationWindow):
         self.android_shape: bodies.Body | None = None  # what the Android phone said of its shape
         self.desktop_layout = False  # an Android app's window: laid out as on a computer (wide)
         self.desktop_view = False  # an Android phone's window showing its desktop, not its screen
+        self.apps_offered = False  # Handset's own desktop has shown its apps, once, as it opened
         self.relaid = False  # its layout changed from its menu: the window takes that layout's size
         self.dialling: str | None = None  # an Android phone being connected over Wi-Fi for this window
         self.dialled_at = -60.0
@@ -413,6 +414,19 @@ class Window(Adw.ApplicationWindow):
             return f"{phone_id}/{DESKTOP_VIEW}"
         return phone_id
 
+    def opens_apps_here(self) -> bool:
+        """Desktop view of Handset's own (android.phone_desktop: the phone has no desktop of its
+        own to show), ready: the phone's apps open on it, rather than in windows of their own."""
+        return bool(self.desktop_view and getattr(self.device, "own_desktop", False)
+                    and getattr(self.device, "live_touch", False))
+
+    def open_here(self, app: str, name: str) -> bool:
+        """An app opened on this window's desktop (Handset's own)."""
+        if not (self.opens_apps_here() and self.device.open_app(app)):
+            return False
+        self.say(f"Opening {name}…")
+        return True
+
     def wants_desktop_view(self, phone) -> bool:
         """An Android phone's window showing its desktop (Desktop view in its menu): kept in
         Handset's settings by phone."""
@@ -495,6 +509,11 @@ class Window(Adw.ApplicationWindow):
         self.connect_button.add_css_class("suggested-action")
         self.connect_button.connect("clicked", lambda _b: self.phone and
                                     self.get_application().choose_phone(self.phone.id, connected=True))
+        # Handset's own desktop, nothing open on it yet: the phone's apps, to open there.
+        self.apps_button = Gtk.Button(label="Open an app…", halign=Gtk.Align.CENTER, visible=False)
+        self.apps_button.add_css_class("pill")
+        self.apps_button.add_css_class("suggested-action")
+        self.apps_button.connect("clicked", lambda _b: self.show_phone_apps())
         self.picker = Gtk.DropDown(visible=False, halign=Gtk.Align.CENTER, tooltip_text="Which phone")
         self.picker.connect("notify::selected", self._picked)
         choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -502,6 +521,7 @@ class Window(Adw.ApplicationWindow):
         choices.append(self.here_button)
         choices.append(self.setup_button)
         choices.append(self.connect_button)
+        choices.append(self.apps_button)
         choices.append(self.again)
         choices.append(self.picker)
         self.status.set_child(choices)
@@ -983,11 +1003,14 @@ class Window(Adw.ApplicationWindow):
         self.say("On the iPhone: Settings › Bluetooth, then choose this computer")
 
     def show_phone_apps(self):
-        """The phone's apps, to open one in a window of its own or pin it to the dock."""
+        """The phone's apps, to open one in a window of its own (or on Handset's own desktop) or
+        pin it to the dock."""
         if self.phone_app or not self.phone:
             return
         from .appsdialog import AppsDialog
 
+        if isinstance(self.get_visible_dialog(), AppsDialog):
+            return  # (already open)
         AppsDialog(self, self.phone).present(self)
 
     def _pin_this(self, wanted: bool):
@@ -1059,9 +1082,10 @@ class Window(Adw.ApplicationWindow):
             self.get_application().show_phones().add_phone()
 
     def _show_status(self, icon: str, title: str, description: str, again: bool = False,
-                     wake: bool = False, setup: bool = False, connect: bool = False):
+                     wake: bool = False, setup: bool = False, connect: bool = False, apps: bool = False):
         debug("window shows:", title, "·", description)
         self.wake_button.set_visible(wake)
+        self.apps_button.set_visible(apps)
         self.connect_button.set_visible(connect)
         self.setup_button.set_visible(setup)
         self.here_button.set_visible(self.gave_screen)
@@ -1337,6 +1361,7 @@ class Window(Adw.ApplicationWindow):
             self._expect_picture()
             return GLib.SOURCE_REMOVE
         self.desktop_view = self.wants_desktop_view(self.phone)
+        self.apps_offered = False
         if self.desktop_view:
             desktop = android.desktop_display(self._monitor(), self._monitor_scale(), SCREEN_SHARE, CONTROLS)
             self.device = android.AppScreen(link, None, self._frame, self._turned, self._touch_changed,
@@ -1627,6 +1652,8 @@ class Window(Adw.ApplicationWindow):
             return GLib.SOURCE_REMOVE
         if not self.device.awake:
             return GLib.SOURCE_REMOVE  # it's off; waking it looks again
+        if self.opens_apps_here():
+            return GLib.SOURCE_REMOVE  # Handset's own desktop, nothing on it yet: no picture to send
         self.picture_tries += 1
         debug("no picture from the phone; try", self.picture_tries)
         if self.picture_tries >= PICTURE_TRIES:
@@ -1760,8 +1787,27 @@ class Window(Adw.ApplicationWindow):
     def _touch_changed(self, live: bool):
         if live:
             self._room_changed()  # the app's display to the window it opened in, pixel for pixel
+            if self.opens_apps_here() and not self.apps_offered:
+                self._offer_apps()
         if not live:
             self.toasts.add_toast(Adw.Toast(title="Touches go in one gesture at a time on this phone"))
+
+    def _offer_apps(self):
+        """Handset's own desktop, just opened: nothing on it yet (and no picture: an empty screen
+        sends none), so the phone's apps to open there (as its Home button and Phone apps… show
+        them later)."""
+        self.apps_offered = True
+        if self.device.windows:
+            how = "Apps you open here get windows of their own, to move and resize."
+        else:
+            how = ("Apps you open here fill it. For windows of their own, turn on Enable freeform "
+                   "windows in the phone's Developer options, then restart the phone.")
+        if not self.frames_seen:
+            name = self.phone.name if self.phone else "The phone"
+            self._show_status("view-app-grid-symbolic", f"Nothing open on {name}'s desktop", how, apps=True)
+        elif not self.device.windows:
+            self.toasts.add_toast(Adw.Toast(title=how, timeout=8))
+        self.show_phone_apps()
 
     def _video_ended(self, why: str):
         name = self.phone.name if self.phone else "The phone"
@@ -2441,6 +2487,9 @@ class Window(Adw.ApplicationWindow):
 
     def _key(self, name: str):
         if not self.device:
+            return
+        if name == "home" and self.opens_apps_here():  # no launcher on it: Handset's list is its own
+            self.show_phone_apps()
             return
         if not self.device.awake:
             self.device.wake()  # a button on a sleeping phone wakes it first

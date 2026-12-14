@@ -1395,6 +1395,33 @@ def desktop_display(monitor: tuple[int, int], scale: float = 1.0, share: float =
     return pixels_w, pixels_h, dpi
 
 
+# What Desktop view can show (phone_desktop): from Android 17 a new screen is the phone's desktop
+# (its taskbar, apps in windows) only where Android offers one; where it doesn't, it holds "Mirror
+# built-in display" on, and a new screen copies the phone's own instead.
+ANDROID_17 = 37
+DESKTOP_PROBE = ("getprop ro.build.version.sdk; settings get secure mirror_built_in_display; "
+                 "settings get global enable_freeform_support; "
+                 "cmd package has-feature android.software.freeform_window_management; true")  # (it fails saying false)
+FREEFORM = 5  # Android's freeform windowing mode, for a display's apps
+
+
+def phone_desktop(serial: str) -> tuple[bool, bool]:
+    """(own, windows) for the phone's Desktop view. `own`: Handset's own desktop, where Android 17
+    has none to offer (a screen with no launcher, apps opened onto it from Handset's list), rather
+    than the phone's (its launcher on a screen of its own, before 17; its desktop, from 17).
+    `windows`: whether apps there get Android's freeform windows (a title bar to move them by,
+    maximise and close), which the phone has where it's made for them or has Developer options ›
+    Enable freeform windows on (from the phone's next restart); else each app fills the screen."""
+    try:
+        said = shell(serial, DESKTOP_PROBE, timeout=10).split("\n")
+    except (OSError, subprocess.SubprocessError):
+        return False, False
+    said = [line.strip() for line in said] + [""] * 4
+    sdk = int(said[0]) if said[0].isdigit() else 0
+    own = sdk >= ANDROID_17 and said[1] == "1"
+    return own, own and (said[2] == "1" or said[3] == "true")
+
+
 class AppScreen:
     """One app of an Android phone on a screen of its own: a virtual display scrcpy's server
     makes on the phone, as big as the phone's own, that only that app shows on. Its picture
@@ -1447,6 +1474,10 @@ class AppScreen:
         # laying itself out again as in a resized desktop window.
         self.flex = desktop is not None
         self.asked: tuple[int, int] | None = None  # the size last asked of it
+        # Desktop view of Handset's own (phone_desktop): no launcher on it, apps opened onto it
+        # (open_app), in Android's freeform windows where the phone has them.
+        self.own_desktop = False
+        self.windows = False
         self.stopped = False
         self.problem: str | None = None  # what the server said went wrong
 
@@ -1549,11 +1580,18 @@ class AppScreen:
         width, height = self.size
         # The phone's density unless in desktop layout (scrcpy's own, scaled from the phone's).
         density = f"/{self.desktop[2]}" if self.desktop else ""
+        if self.package is None:
+            self.own_desktop, self.windows = phone_desktop(serial)
         # An app's screen shows that app alone. The phone's desktop has the system's own parts
-        # (its launcher, and on Android 17 its desktop: a taskbar and windows), and the apps on
-        # it go back to the phone's screen when it closes.
-        decorations = ("vd_system_decorations=true vd_destroy_content=false" if self.package is None
-                       else "vd_system_decorations=false")
+        # (its launcher, and on Android 17 its desktop: a taskbar and windows), Handset's own none
+        # (on Android 17 they'd make it a copy of the phone's screen); the apps on either go back
+        # to the phone's screen when it closes.
+        if self.package is not None:
+            decorations = "vd_system_decorations=false"
+        elif self.own_desktop:
+            decorations = "vd_system_decorations=false vd_destroy_content=false"
+        else:
+            decorations = "vd_system_decorations=true vd_destroy_content=false"
         options = (f"scid={scid} log_level=info tunnel_forward=true audio=false control=true cleanup=false "
                    f"clipboard_autosync=false send_device_meta=false {STREAM} "
                    "send_dummy_byte=true video_codec=h264 max_size=0 "
@@ -1602,6 +1640,8 @@ class AppScreen:
                         return
                 elif self.package:  # (the phone's desktop starts no app: its launcher's there)
                     self._send(start_app_message(self.package))
+                elif self.windows:
+                    self._windowed()
                 GLib.idle_add(self._touch_ready)
         except OSError:
             pass
@@ -1632,14 +1672,40 @@ class AppScreen:
             time.sleep(0.1)
         return None
 
-    def _take_task(self) -> bool:
-        """The app's task, open on another app's screen, moved to this one (as it is: the video
-        the link opened, say, rather than the app's start)."""
+    def _display_known(self) -> bool:
+        """Whether the server has said which display it made (it says so as the video starts)."""
         for _ in range(40):
             if self.display is not None or self.stopped:
                 break
             time.sleep(0.05)
-        if self.display is None:
+        return self.display is not None
+
+    def _windowed(self):
+        """Handset's own desktop, its apps in freeform windows: the display's mode, before any app
+        opens on it (they take it from the display, and go back to the phone's screen as they
+        were there)."""
+        if not self._display_known():
+            return
+        try:
+            said = shell(self.link.serial, f"cmd window set-display-windowing-mode -d {self.display} {FREEFORM}",
+                         timeout=10)
+        except (OSError, subprocess.SubprocessError) as error:
+            said = str(error)
+        if said.strip():
+            debug("the desktop's windows:", said.strip()[:300])
+
+    def open_app(self, package: str) -> bool:
+        """An app opened on Handset's own desktop (in a window of Android's, or filling it); one
+        already open on the phone's screen moves here."""
+        if not (self.own_desktop and self.live_touch and self.control) or self.stopped:
+            return False
+        self._send(start_app_message(package))
+        return True
+
+    def _take_task(self) -> bool:
+        """The app's task, open on another app's screen, moved to this one (as it is: the video
+        the link opened, say, rather than the app's start)."""
+        if not self._display_known():
             GLib.idle_add(self._ended, "The phone didn't say which screen it made.")
             return False
         try:
@@ -1823,8 +1889,9 @@ class AppScreen:
 
     def key(self, name: str):
         """The keys an app takes; the phone's own (home, recents, its shade) aren't on an app's
-        screen. The phone's desktop has its own home and recents."""
-        code = KEYCODES.get(name) or (DESKTOP_KEYS.get(name) if self.package is None else None)
+        screen. The phone's desktop has its own home and recents (Handset's own has neither)."""
+        desktop_keys = self.package is None and not self.own_desktop
+        code = KEYCODES.get(name) or (DESKTOP_KEYS.get(name) if desktop_keys else None)
         if code:
             self._send(key_messages(code))
 

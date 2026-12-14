@@ -170,9 +170,19 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
     system's own parts (scrcpy's `vd_system_decorations`). On Android 17, scrcpy's server 5.1
     lets Android switch it to desktop mode: a taskbar and apps in freeform windows, where the
     phone supports Android's desktop. Older Android shows its launcher for second screens.
+  - **Handset's own desktop (Android 17 without one):** a phone with no desktop to offer keeps
+    "Mirror built-in display" on, so a screen with the system's parts would only copy the phone's
+    own. Handset asks first (`mirror_built_in_display`, the phone's freeform support) and makes a
+    plain screen instead, with no system parts, in freeform windowing mode (`cmd window
+    set-display-windowing-mode`). Apps open there from the phone's app list (Phone apps…,
+    Ctrl+Shift+A, or Home), which also shows as the empty desktop opens, over a page saying
+    nothing is open yet. With Developer options › Enable freeform windows on (from the phone's
+    next restart), each app gets Android's own window, with a title bar to move it by, edges to
+    resize it, and buttons to maximise and close it. Without it, apps fill the desktop, and the
+    page says how to get windows.
   - **Like an app in desktop layout:** it resizes with the window, the pointer is a real mouse,
     and Esc or the mouse's back button goes back. Middle-click or Home goes to its own home, and
-    its recents are its own.
+    its recents are its own (on Handset's own desktop, Home shows the app list).
   - **Its apps kept:** closing the window or going back to Phone view moves the apps open on it
     to the phone's screen (`vd_destroy_content=false`).
   - **Its own size,** remembered apart from the phone view's.
