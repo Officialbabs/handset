@@ -19,7 +19,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Graphene, Gsk, Gtk, Pango  # noqa: E402
 
-HEIGHT = 52
+HEIGHT = 44  # the compact bar: slim over a phone or an app, which is what the window is for
 START, END = 10, 16  # in from its edges (the window buttons 16 in from the end)
 GAP = 12  # the least between its parts
 NAME_GAP = 8  # between the app's icon and its name

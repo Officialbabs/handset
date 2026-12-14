@@ -156,7 +156,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 - **Resizing** from any of the phone's four corners (or the window's edges) keeps the phone's
   shape; let go and the window comes back round the phone. The phone keeps to the window's top
   left meanwhile, so it doesn't jump when the window does.
-- **The bar** above the phone, 52 high, on the same sheet as the window with no line under it: the
+- **The bar** above the phone, 44 high, on the same sheet as the window with no line under it: the
   phone's name; its tools, each one click (a screenshot, Phone Screen Off on Android); then More
   (the phone's menu, also a right-click on the bar or the rim), Minimize and Close. In a narrow
   window the name gives way first, then the tools, which More's menu then lists first; More and
