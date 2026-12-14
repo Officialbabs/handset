@@ -1,13 +1,15 @@
-"""The window as its phone (window.py's _shape, _keep_shape, _pill_toggled): an iPhone by its model,
-turned as its screen shows; an Android phone as it said; an app's own screen without the cutout;
-resized by hand, the window coming back round the phone; and its options pill opening in a row
-where there's room, as a list where there isn't. Stand-in windows: no display, no phone."""
+"""The window as its phone (window.py's _shape, _keep_shape, _fullscreen_changed; topbar.fit): an
+iPhone by its model, turned as its screen shows; an Android phone as it said; an app's own screen
+flat under the bar; resized by hand, the window coming back round the phone; the bar's name, then
+its tools, giving way in a narrow window; and full screen, the bar floating. Stand-in windows: no
+display, no phone."""
 
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from handset import body as bodies
+from handset.topbar import END, GAP, NAME_GAP, START, fit
 from handset.window import CONTROLS, Window
 
 
@@ -23,7 +25,7 @@ class FakeBody:
 def a_window(platform, model, shown, own=False, said=None):
     device = SimpleNamespace(shown=shown, link=SimpleNamespace(natural=(1080, 2400)), rotation=0)
     return SimpleNamespace(phone=SimpleNamespace(id="PHONE", platform=platform, model=model), device=device,
-                           android_shape=said, body=FakeBody(), own_screen=lambda: own)
+                           android_shape=said, body=FakeBody(), own_screen=lambda: own, _fit_bar=lambda: None)
 
 
 class ShapeTest(unittest.TestCase):
@@ -41,13 +43,14 @@ class ShapeTest(unittest.TestCase):
         shown.device.rotation = 270
         self.assertEqual(Window._shape(shown), (said, 270))
 
-    def test_an_apps_own_screen_has_no_cutout(self):
+    def test_an_apps_own_screen_meets_the_bar_flat(self):
         said = bodies.Body((1080, 2400), 47.0, bodies.Cutout("hole", 506, 34, 68, 68))
         shown = a_window("android", "Pixel 7", (720, 1600), own=True, said=said)
         body, rotation = Window._shape(shown)
         self.assertEqual((body.screen, body.cutout, rotation), ((720, 1600), None, 0))
-        self.assertAlmostEqual(body.corner, 47 * 720 / 1080)
+        self.assertEqual((body.corner, bodies.rim(body, 1.0)), (0.0, 0.0))  # the window's corners round it
         self.assertFalse(shown.body.set[2])
+        self.assertEqual(bodies.rim(said, 1.0), bodies.RIM)  # the phone keeps its glass
 
 
 class KeepShapeTest(unittest.TestCase):
@@ -63,48 +66,43 @@ class KeepShapeTest(unittest.TestCase):
         self.assertEqual(sized, [])
 
 
-class FakePill:
-    def __init__(self):
-        self.active = True
+class BarTest(unittest.TestCase):
+    """topbar.fit: the parts' own widths, (Back and the icon, the name, the tools, More and the
+    window buttons), and a bar's width; where they go."""
 
-    def get_active(self):
-        return self.active
+    PARTS = (60, 200, 108, 120)  # lead, name, tools, end
 
-    def set_active(self, active):
-        self.active = active
+    def test_all_of_it_the_tools_in_the_middle(self):
+        shown, tools, at = fit(960, *self.PARTS)
+        self.assertEqual((shown, tools, at), (200, True, (960 - 108) / 2))
 
-    def get_width(self):
-        return 30
+    def test_the_tools_after_the_name_where_the_middle_is_taken(self):
+        width = START + 60 + NAME_GAP + 200 + GAP + 108 + GAP + 120 + END + 20  # a little more than all
+        shown, tools, at = fit(width, *self.PARTS)
+        self.assertEqual((shown, tools, at), (200, True, START + 60 + NAME_GAP + 200 + GAP))
 
-    def get_height(self):
-        return 28
+    def test_the_name_gives_way_first(self):
+        width = START + 60 + NAME_GAP + 100 + GAP + 108 + GAP + 120 + END
+        shown, tools, _at = fit(width, *self.PARTS)
+        self.assertEqual((shown, tools), (100, True))  # cut short
+        shown, tools, at = fit(START + 60 + GAP + 108 + GAP + 120 + END + 10, *self.PARTS)
+        self.assertEqual((shown, tools), (0, True))  # gone: the app's icon says which app
+        self.assertGreaterEqual(at, START + 60 + GAP)
 
+    def test_then_the_tools_more_and_the_window_buttons_stay(self):
+        shown, tools, _at = fit(START + 60 + GAP + 100 + GAP + 120 + END, *self.PARTS)
+        self.assertEqual((shown, tools), (104, False))  # More's menu has them first; the name takes their room
+        shown, tools, _at = fit(START + 60 + GAP + 40 + GAP + 120 + END, *self.PARTS)
+        self.assertEqual((shown, tools), (0, False))  # too short a name to show
 
-class OptionsTest(unittest.TestCase):
-    def a_window(self, width):
-        shown = SimpleNamespace(pill=FakePill(), revealed=[], menus=[], options_timer=0, get_width=lambda: width)
-        shown.options = SimpleNamespace(measure=lambda orientation, size: (150, 160, -1, -1))
-        shown.options_shown = SimpleNamespace(set_reveal_child=shown.revealed.append)
-        shown._menu_at = lambda widget, x, y, window=False: shown.menus.append((widget, window))
-        return shown
-
-    def test_a_row_where_theres_room(self):
-        shown = self.a_window(300)
-        Window._pill_toggled(shown, shown.pill)
-        self.assertEqual((shown.revealed, shown.menus), ([True], []))
-        Window._close_options(shown)  # an option taken: closed again
-        self.assertFalse(shown.pill.active)
-
-    def test_a_list_over_the_phone_where_there_isnt(self):
-        shown = self.a_window(190)  # under the row (160 + the pill's 30) and some room
-        Window._pill_toggled(shown, shown.pill)
-        self.assertEqual(shown.revealed, [])
-        self.assertEqual(shown.menus, [(shown.pill, True)])  # with minimizing and closing in it
-        self.assertFalse(shown.pill.active)
+    def test_a_phones_window_has_no_back_or_icon(self):
+        shown, tools, at = fit(400, 0, 120, 72, 88)
+        self.assertEqual((shown, tools), (120, True))
+        self.assertGreaterEqual(at, START + 120 + GAP)
 
 
 class Holder:
-    """A strip or a floating spot the pill can be put in."""
+    """The handle above the phone, or the floating spot the bar can be put in."""
 
     def __init__(self, child=None):
         self.child, self.visible, self.revealed = child, True, False
@@ -120,22 +118,24 @@ class Holder:
 
 
 class FullScreenTest(unittest.TestCase):
-    def test_on_black_the_pill_floating_and_back(self):
+    def test_on_black_the_bar_floating_and_back(self):
         full = [True]
         above, floating = Holder(), Holder()
-        controls = SimpleNamespace(get_parent=lambda: above if above.child is controls else floating)
-        above.child = controls
+        classes = set()
+        bar = SimpleNamespace(get_parent=lambda: above if above.child is bar else floating,
+                              add_css_class=classes.add, remove_css_class=classes.discard)
+        above.child = bar
         bare = []
         shown = SimpleNamespace(is_fullscreen=lambda: full[0], body=SimpleNamespace(set_bare=bare.append),
-                                fullscreen_button=SimpleNamespace(set_icon_name=lambda name: None,
-                                                                  set_tooltip_text=lambda text: None),
-                                controls=controls, above=above, floating=floating, float_timer=0,
+                                bar=bar, above=above, floating=floating, float_timer=0, _fit_bar=lambda: None,
                                 _float_later=lambda: None, _room_changed=lambda: None)
         Window._fullscreen_changed(shown)
-        self.assertEqual((bare, above.visible, floating.child, floating.revealed), ([True], False, controls, True))
+        self.assertEqual((bare, above.visible, floating.child, floating.revealed), ([True], False, bar, True))
+        self.assertEqual(classes, {"floating"})  # a capsule of its own over the screen
         full[0] = False
         Window._fullscreen_changed(shown)
-        self.assertEqual((bare[-1], above.visible, above.child, floating.child), (False, True, controls, None))
+        self.assertEqual((bare[-1], above.visible, above.child, floating.child), (False, True, bar, None))
+        self.assertEqual(classes, set())
 
 
 if __name__ == "__main__":
@@ -215,14 +215,15 @@ class RealMouseTest(unittest.TestCase):
 
 
 class FlexibleDisplayTest(unittest.TestCase):
-    """An app's display in desktop layout fills its window: the room inside the rim, in the
-    monitor's pixels."""
+    """An app's display in desktop layout fills its window: all the room under the bar (an app's
+    own screen has no rim), in the monitor's pixels."""
 
     def test_the_room_in_the_monitors_pixels(self):
         asked = []
         holder = SimpleNamespace(device=SimpleNamespace(flex=True, resize=lambda w, h: asked.append((w, h))),
                                  flex_timer=7, own_screen=lambda: True,
-                                 body=SimpleNamespace(get_width=lambda: 704, get_height=lambda: 404),
+                                 body=SimpleNamespace(get_width=lambda: 700, get_height=lambda: 400,
+                                                      body=bodies.Body((700, 400), 0.0, rimless=True)),
                                  picture=SimpleNamespace(scale=lambda: 2.0))
         holder._flexible = lambda: Window._flexible(holder)
         Window._fill_room(holder)
@@ -415,7 +416,8 @@ class FlexibleSizeTest(unittest.TestCase):
                                  size_key=lambda _id: "apps-desktop", _flexible=lambda: flexible,
                                  _keep_shape=lambda: None,
                                  body=SimpleNamespace(get_width=lambda: width, get_height=lambda: height,
-                                                      screen_box=lambda: box))
+                                                      screen_box=lambda: box,
+                                                      body=bodies.Body((width, height), 0.0, rimless=flexible)))
         holder._room_longer = lambda: windows.Window._room_longer(holder)
         holder._screen_longer = lambda: windows.Window._screen_longer(holder)
         return holder
@@ -427,7 +429,7 @@ class FlexibleSizeTest(unittest.TestCase):
         holder = self.holder(True, 345, 718, (2, 250, 341, 213))
         with mock.patch.object(windows, "save_settings"):
             windows.Window._remember_size(holder)
-        self.assertEqual(holder.settings["sizes"]["apps-desktop"], 718 - 2 * windows.bodies.RIM)
+        self.assertEqual(holder.settings["sizes"]["apps-desktop"], 718)  # an app's own screen: no rim
 
     def test_a_phone_shaped_window_its_picture(self):
         from handset import window as windows

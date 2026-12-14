@@ -38,6 +38,8 @@ from .apps import PhoneApp  # noqa: E402
 from .gestures import SCROLL_PER_NOTCH, Fit, Gesture, classify, inside, safe_box, scroll, to_edge  # noqa: E402
 from .log import debug  # noqa: E402
 from .phonebody import PhoneBody  # noqa: E402
+from .topbar import HEIGHT as BAR_HEIGHT  # noqa: E402
+from .topbar import TopBar  # noqa: E402
 from .screen import Screen  # noqa: E402
 from .service import Phone, ada_line, set_up_where, status_line, watch  # noqa: E402
 
@@ -107,18 +109,14 @@ SMALLEST_DESKTOP = 400
 DESKTOP_VIEW = "desktop"
 # Sizes kept from this on are the person's own (before, the default was smaller): settings.
 SIZES_SINCE = 2
-# Above the phone, the room its options pill sits in; the pill opens in a row where the window
-# is wider than the row by this much, and closes this long after the pointer leaves the window.
-# Full screen, it floats over the screen's top instead, shown while the pointer is this near it.
-CONTROLS = 30
+# Above the phone or the app, the window's one bar (topbar.py). Full screen, it floats over the
+# screen's top instead, shown while the pointer is this near it, and gone this long after it leaves.
+CONTROLS = BAR_HEIGHT
 FLOAT_REACH = 56
-OPTIONS_ROOM = 16
-OPTIONS_CLOSE_MS = 1500
+FLOAT_HIDE_MS = 1500
 
 CSS = b"""
-window.handset-window { background: none; border-radius: 0; outline: none;
-                        box-shadow: 0 0 0 10px transparent; }
-window.handset-window.maximized, window.handset-window.fullscreen { box-shadow: none; }
+window.handset-window { outline: none; }
 .handset-screen-area { background: black; color: white; }
 .handset-screen-area statuspage > scrolledwindow > viewport > box { margin: 0 12px; }
 .handset-screen-area .dim-label, .handset-screen-area statuspage .description { color: alpha(white, 0.62); }
@@ -131,22 +129,6 @@ window.handset-window.maximized, window.handset-window.fullscreen { box-shadow: 
 .handset-asleep .title { font-weight: 700; font-size: 1.15em; }
 .handset-away .title { font-weight: 700; }
 .handset-hidden { color: alpha(white, 0.85); font-weight: 600; }
-window.handset-window.maximized, window.handset-window.fullscreen { background: black; }
-.handset-controls { background: alpha(#1c1c20, 0.88); color: white; border-radius: 999px; padding: 2px 3px;
-                    box-shadow: 0 2px 6px alpha(black, 0.35), inset 0 0 0 1px alpha(white, 0.09);
-                    transition: opacity 160ms ease-out; }
-.handset-controls.resting { opacity: 0.6; }
-.handset-controls separator { background: alpha(white, 0.14); margin: 6px 3px; min-width: 1px; }
-/* The controls under the phone keep their own small dark look over the app stylesheet's buttons
-   (look.css): hence window.handset-window in front, and the icon size set on the image itself. */
-window.handset-window button.handset-control { min-width: 24px; min-height: 22px; padding: 0; margin: 0 1px;
-                   border-radius: 999px; background: none; box-shadow: none; color: alpha(white, 0.72); }
-window.handset-window button.handset-control image { -gtk-icon-size: 14px; }
-window.handset-window button.handset-pill { min-width: 34px; min-height: 16px; }
-window.handset-window button.handset-control:hover { background: alpha(white, 0.14); color: white; }
-window.handset-window button.handset-control:active { background: alpha(white, 0.24); border-radius: 999px; }
-window.handset-window button.handset-control.close:hover { background: #e01b24; color: white; }
-window.handset-window button.handset-control:checked { background: alpha(white, 0.24); color: white; }
 """
 
 # The phone's buttons and the window's own, as shortcuts: (action, accelerators).
@@ -226,7 +208,7 @@ def app_key(phone_id: str, app: str) -> str:
 
 
 def keep_on_double_click(handle: Gtk.WindowHandle):
-    """A double-click on a window handle (the strip above the phone, the status page) leaves the
+    """A double-click on a window handle (the bar above the phone, the status page) leaves the
     window as it is: GTK's own would maximise it, and a phone filling the screen is only a phone
     in the middle of it, no longer resized by its edges. Held, the handle still moves the window,
     and its buttons take double-clicks as ever."""
@@ -251,7 +233,7 @@ def window_size(shape: bodies.Body, rotation: int, monitor: tuple[int, int],
                 longer: float | None = None) -> tuple[int, int]:
     """The window's size: the phone (body.py), its screen's longer side `longer` (as large as fits
     when not given), never more than SCREEN_SHARE of the monitor either way; and under it, the
-    room for its controls."""
+    room for its bar."""
     scale = bodies.fit_scale(shape, rotation, (monitor[0] * SCREEN_SHARE, monitor[1] * SCREEN_SHARE - CONTROLS))
     if longer:
         scale = min(scale, longer / max(bodies.turned(shape, rotation)))
@@ -314,6 +296,7 @@ class Window(Adw.ApplicationWindow):
                  task: int | None = None):
         super().__init__(application=app, title=phone_app.name if phone_app else NAME)
         self.add_css_class("handset-window")
+        self.set_overflow(Gtk.Overflow.HIDDEN)  # what's in it kept to its rounded corners
         self.phone_app = phone_app  # the one app this window shows, if it shows one
         # Another app's window opened this app (popout.py): its task, as it is, comes here.
         self.task = task
@@ -393,6 +376,7 @@ class Window(Adw.ApplicationWindow):
         self.connect("notify::fullscreened", lambda *_a: self._fullscreen_changed())
         for name in ("default-width", "default-height", "maximized"):
             self.connect(f"notify::{name}", self._resized)
+        self.connect("notify::maximized", lambda *_a: self._maximized_changed())
         self.watch = watch(self._phones_changed, self._service_gone)
         self.watch.start()
         if app.clipboard:
@@ -557,7 +541,7 @@ class Window(Adw.ApplicationWindow):
         self.stack.add_css_class("handset-screen-area")
         self.stack.add_named(status, "status")
         self.stack.add_named(self.frame, "screen")
-        # The phone's screen in its rim (there's no title bar: the strip above it moves the window),
+        # The phone's screen in its rim (the bar above it moves the window),
         # its corners resizing the window, the rim right-clicked for more.
         self.body = PhoneBody(self.stack)
         self.body.set_vexpand(True)
@@ -569,65 +553,54 @@ class Window(Adw.ApplicationWindow):
         menu_click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
         menu_click.connect("pressed", self._bezel_menu)
         self.bezel.add_controller(menu_click)
-        # Above it, its options in a pill: clicked, it opens in a row where the window has the room,
-        # and as a list over the phone where it hasn't: a screenshot (an app's window: the whole
-        # phone first), the phone's own screen off, the phone's menu; then minimizing and closing.
-        self.options = Gtk.Box()
-        chosen = []
+        # Above it, the window's one bar (topbar.py): an app's window has the phone's Back and the
+        # app's icon at its start; then the name; its tools, each a click away (a screenshot, the
+        # phone's own screen off, an app's window: the whole phone); and More, then minimizing,
+        # maximizing (a window whose app lays itself out again at any size) and closing.
+        self.bar = TopBar()
+        self.app_icon = None
         if self.phone_app:
-            chosen.append(self._control("phone-symbolic", "Show the whole phone", "win.whole-phone"))
-        chosen.append(self._control("camera-photo-symbolic", "Screenshot (Ctrl+Shift+S)", "win.screenshot"))
+            self.bar.lead.append(self._tool("go-previous-symbolic", "Back", "win.back"))
+            self.app_icon = Gtk.Image(pixel_size=22, visible=False)
+            self.app_icon.add_css_class("handset-app-icon")
+            self.bar.lead.append(self.app_icon)
+            self._show_app_icon()
+        self.bar.name.set_label(self.phone_app.name if self.phone_app else NAME)
+        self.bar.tools.append(self._tool("camera-photo-symbolic", "Screenshot · Ctrl+Shift+S", "win.screenshot"))
         # An Android phone's own screen off while it's shown here (screenoff.py): a switch.
         self.screen_off_button = Gtk.ToggleButton(icon_name="display-brightness-symbolic", action_name="win.screen-off",
                                                   tooltip_text="Phone screen off · Ctrl+Shift+O", visible=False,
                                                   valign=Gtk.Align.CENTER, can_focus=False, focus_on_click=False)
-        self.screen_off_button.add_css_class("handset-control")
-        chosen.append(self.screen_off_button)
-        for button in chosen:
-            self.options.append(button)
-        more = self._control("open-menu-symbolic", "More", None)
-        more.connect("clicked", lambda button: self._menu_at(button, button.get_width() / 2, button.get_height()))
-        self.options.append(more)
-        self.options.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        self.fullscreen_button = self._control("view-fullscreen-symbolic", "Full screen (F11)", "win.fullscreen")
-        for button in (self.fullscreen_button,
-                       self._control("window-minimize-symbolic", "Minimize", "win.minimize-window"),
-                       self._control("window-close-symbolic", "Close", "window.close", "close")):
-            self.options.append(button)
-            chosen.append(button)
-        for button in chosen:  # an option taken, the pill closes again
-            button.connect("clicked", lambda _b: GLib.idle_add(self._close_options))
-        self.options_shown = Gtk.Revealer(child=self.options, transition_type=Gtk.RevealerTransitionType.SLIDE_RIGHT,
-                                          transition_duration=200)
-        self.pill = Gtk.ToggleButton(icon_name="view-more-horizontal-symbolic", tooltip_text="Options",
-                                     valign=Gtk.Align.CENTER, can_focus=False, focus_on_click=False)
-        self.pill.add_css_class("handset-control")
-        self.pill.add_css_class("handset-pill")
-        self.pill.connect("toggled", self._pill_toggled)
-        # Dragged, not clicked, the pill moves the window.
-        move = Gtk.GestureDrag(button=Gdk.BUTTON_PRIMARY)
-        move.connect("drag-update", self._pill_dragged)
-        self.pill.add_controller(move)
-        self.controls = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=2)
-        self.controls.add_css_class("handset-controls")
-        self.controls.add_css_class("resting")
-        self.controls.append(self.pill)
-        self.controls.append(self.options_shown)
-        self.options_timer = 0
+        self.screen_off_button.add_css_class("handset-tool")
+        self.bar.tools.append(self.screen_off_button)
+        if self.phone_app:
+            self.bar.tools.append(self._tool("phone-symbolic", "Show the whole phone", "win.whole-phone"))
+        more = self._tool("view-more-horizontal-symbolic", "More", None)
+        more.connect("clicked", lambda button: self._menu_at(button, button.get_width(), button.get_height(),
+                                                             under=True))
+        self.bar.end.append(more)
+        buttons = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+        self.maximize_button = self._window_button("window-maximize-symbolic", "Maximize", "win.maximize-window")
+        self.maximize_button.set_visible(False)
+        for button in (self._window_button("window-minimize-symbolic", "Minimize", "win.minimize-window"),
+                       self.maximize_button,
+                       self._window_button("window-close-symbolic", "Close", "window.close", "close")):
+            buttons.append(button)
+        self.bar.end.append(buttons)
         self.pointer_inside = False
-        # The strip it's in is held to move the window too, and right-clicked for the phone's menu.
-        self.above = Gtk.WindowHandle(child=self.controls, height_request=CONTROLS)
+        # Held anywhere but a button it moves the window, and right-clicked it's the phone's menu.
+        self.above = Gtk.WindowHandle(child=self.bar)
         keep_on_double_click(self.above)
         above_menu = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
         above_menu.connect("pressed", lambda gesture, _n, x, y: (gesture.set_state(Gtk.EventSequenceState.CLAIMED),
                                                                  self._menu_at(self.above, x, y)))
         self.above.add_controller(above_menu)
-        # Full screen, the pill floats over the screen's top instead, while the pointer's near it.
+        # Full screen, the bar floats over the screen's top instead, while the pointer's near it.
         self.floating = Gtk.Revealer(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=8,
                                      transition_type=Gtk.RevealerTransitionType.CROSSFADE)
         self.float_timer = 0
         hover = Gtk.EventControllerMotion()
-        hover.connect("enter", lambda *_a: self._controls_awake())
+        hover.connect("enter", lambda *_a: setattr(self, "pointer_inside", True))
         hover.connect("leave", lambda *_a: self._pointer_left())
         hover.connect("motion", lambda _c, _x, y: self._hovering(y))
         self.add_controller(hover)
@@ -712,19 +685,53 @@ class Window(Adw.ApplicationWindow):
         self._action("whole-phone", lambda _a, _p: self.phone and self.get_application().open_window(self.phone.id))
         self._action("screenshot", lambda _a, _p: self.screenshot())
         self._action("minimize-window", lambda _a, _p: self.minimize_window())
+        self._action("maximize-window", lambda _a, _p: self.unmaximize() if self.is_maximized() else self.maximize())
         self._action("fullscreen", lambda _a, _p: self.unfullscreen() if self.is_fullscreen() else self.fullscreen())
         for action, accels in SHORTCUTS:
             self.get_application().set_accels_for_action(action, accels)
 
     @staticmethod
-    def _control(icon: str, tip: str, action: str | None, *classes: str) -> Gtk.Button:
-        """A small round button under the phone, that never takes the keys from the phone."""
+    def _tool(icon: str, tip: str, action: str | None) -> Gtk.Button:
+        """One of the bar's tools: a glyph that never takes the keys from the phone."""
         button = Gtk.Button(icon_name=icon, tooltip_text=tip, action_name=action, valign=Gtk.Align.CENTER,
                             can_focus=False, focus_on_click=False)
-        button.add_css_class("handset-control")
+        button.add_css_class("handset-tool")
+        return button
+
+    @staticmethod
+    def _window_button(icon: str, tip: str, action: str, *classes: str) -> Gtk.Button:
+        """Minimizing, maximizing or closing: a glyph in a small round fill, at the bar's end."""
+        button = Gtk.Button(icon_name=icon, tooltip_text=tip, action_name=action, valign=Gtk.Align.CENTER,
+                            can_focus=False, focus_on_click=False)
+        button.add_css_class("handset-window-button")
         for name in classes:
             button.add_css_class(name)
         return button
+
+    def _show_app_icon(self):
+        """An app's window: the app's icon at the bar's start, as Handset keeps it (its dock entry's,
+        or the phone's apps list's), once there's one."""
+        from . import apps
+
+        if not self.app_icon or not self.phone_app:
+            return
+        kept = apps.icon_files(self.phone_app.phone_id, self.phone_app.app)
+        listed = apps.cached_icon(apps.cache_dir(self.phone_app.phone_id), self.phone_app.app)
+        for path in kept + [listed]:
+            if os.path.isfile(path):
+                self.app_icon.set_from_file(path)
+                self.app_icon.set_visible(True)
+                return
+
+    def _fit_bar(self):
+        """Maximizing, offered where it fills the screen with the app itself: a window whose app
+        lays itself out again at any size (not full screen)."""
+        self.maximize_button.set_visible(self._flexible() and not self.is_fullscreen())
+
+    def _maximized_changed(self):
+        maximized = self.is_maximized()
+        self.maximize_button.set_icon_name("window-restore-symbolic" if maximized else "window-maximize-symbolic")
+        self.maximize_button.set_tooltip_text("Restore" if maximized else "Maximize")
 
     def screenshot(self):
         """The phone's screen as a picture at its own size: in Pictures › Screenshots, and on the
@@ -780,76 +787,33 @@ class Window(Adw.ApplicationWindow):
             Gio.File.new_for_path(os.path.dirname(path)).get_uri(), None))
         self.toasts.add_toast(toast)
 
-    def _controls_awake(self):
-        self.pointer_inside = True
-        self.controls.remove_css_class("resting")
-        if self.options_timer:
-            GLib.source_remove(self.options_timer)
-            self.options_timer = 0
-
     def _pointer_left(self):
         self.pointer_inside = False
-        self._controls_rest()
-
-    def _controls_rest(self):
-        """The pointer left: the pill dims, and a moment later closes, but not while its menu is open."""
-        if getattr(self, "menu_open", False):
-            return
-        self.controls.add_css_class("resting")
-        if not self.options_timer:
-            self.options_timer = GLib.timeout_add(OPTIONS_CLOSE_MS, self._close_options)
-
-    def _pill_toggled(self, pill: Gtk.ToggleButton):
-        """The options pill clicked: open in a row where the window has the room for one, else
-        its options as a list over the phone."""
-        if not pill.get_active():
-            self.options_shown.set_reveal_child(False)
-            return
-        row = self.options.measure(Gtk.Orientation.HORIZONTAL, -1)[1] + pill.get_width()
-        if self.get_width() >= row + OPTIONS_ROOM:
-            self.options_shown.set_reveal_child(True)
-        else:
-            pill.set_active(False)
-            self._menu_at(pill, pill.get_width() / 2, pill.get_height(), window=True)
-
-    def _pill_dragged(self, gesture: Gtk.GestureDrag, dx: float, dy: float):
-        """The pill dragged, not clicked: the window moves with it (the desktop moving it)."""
-        if math.hypot(dx, dy) < MOVE_SLOP:
-            return
-        native = self.get_native()
-        surface = native.get_surface() if native else None
-        started, x, y = gesture.get_start_point()
-        if not started or not isinstance(surface, Gdk.Toplevel):
-            return
-        found, point = self.pill.compute_point(native, Graphene.Point().init(x + dx, y + dy))
-        if not found:
-            return
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # no click: the pill stays as it was
-        sx, sy = native.get_surface_transform()
-        surface.begin_move(gesture.get_device(), gesture.get_current_button(), point.x + sx, point.y + sy,
-                           gesture.get_current_event_time())
+        if self.is_fullscreen() and not getattr(self, "menu_open", False):
+            self._float_later()
 
     def _fullscreen_changed(self):
-        """Full screen: the phone on black, as large as fits, no rim; its pill floating over the
-        screen's top while the pointer's near it. Back, the pill above it again."""
+        """Full screen: the phone on black, as large as fits, no rim; the bar floating over the
+        screen's top while the pointer's near it. Back, the bar above it again."""
         full = self.is_fullscreen()
         self.body.set_bare(full)
-        self.fullscreen_button.set_icon_name("view-restore-symbolic" if full else "view-fullscreen-symbolic")
-        self.fullscreen_button.set_tooltip_text("Leave full screen · F11" if full else "Full screen · F11")
-        if full and self.controls.get_parent() is self.above:
+        if full and self.bar.get_parent() is self.above:
             self.above.set_child(None)
-            self.floating.set_child(self.controls)
-        elif not full and self.controls.get_parent() is self.floating:
+            self.floating.set_child(self.bar)
+            self.bar.add_css_class("floating")
+        elif not full and self.bar.get_parent() is self.floating:
             self.floating.set_child(None)
-            self.above.set_child(self.controls)
+            self.above.set_child(self.bar)
+            self.bar.remove_css_class("floating")
         self.above.set_visible(not full)
         self.floating.set_reveal_child(full)
+        self._fit_bar()
         if full:
             self._float_later()
         self._room_changed()
 
     def _hovering(self, y: float):
-        """Full screen, the pointer near the top shows the pill; away, it goes a moment later."""
+        """Full screen, the pointer near the top shows the bar; away, it goes a moment later."""
         if not self.is_fullscreen():
             return
         if y <= FLOAT_REACH:
@@ -862,18 +826,12 @@ class Window(Adw.ApplicationWindow):
 
     def _float_later(self):
         if not self.float_timer:
-            self.float_timer = GLib.timeout_add(OPTIONS_CLOSE_MS, self._float_away)
+            self.float_timer = GLib.timeout_add(FLOAT_HIDE_MS, self._float_away)
 
     def _float_away(self):
         self.float_timer = 0
-        if self.is_fullscreen() and not getattr(self, "menu_open", False) and not self.pill.get_active():
+        if self.is_fullscreen() and not getattr(self, "menu_open", False):
             self.floating.set_reveal_child(False)
-        return GLib.SOURCE_REMOVE
-
-    def _close_options(self):
-        self.options_timer = 0
-        if self.pill.get_active():
-            self.pill.set_active(False)
         return GLib.SOURCE_REMOVE
 
     def _bezel_menu(self, gesture, _n, x, y):
@@ -885,26 +843,41 @@ class Window(Adw.ApplicationWindow):
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
         self._menu_at(self.bezel, x, y)
 
-    def _menu_at(self, widget: Gtk.Widget, x: float, y: float, window: bool = False):
-        """The phone's menu: its apps and files, and more (an app's window: its pin); with
-        `window`, full screen, minimizing and closing too (the options pill's, with no room for its row)."""
+    def _menu_at(self, widget: Gtk.Widget, x: float, y: float, under: bool = False):
+        """The phone's menu: its apps and files, and more (an app's window: its pin), and full
+        screen; `under` More, its end under More's end."""
         from . import apps
 
         sound = self.get_application().sound
         self.sound_switched(bool(sound and self.phone and sound.is_on(self.phone.id)))
-        menu = Gio.Menu()
+        root = menu = Gio.Menu()
         camera = self._webcam_menu()
+        android = bool(self.phone and self.phone.platform == "android")
+        # The bar's tools, where it's too narrow for them, first.
+        moved = not self.bar.tools_shown()
+        if moved:
+            tools = Gio.Menu()
+            tools.append("Take a screenshot", "win.screenshot")
+            if android:
+                tools.append("Phone screen off", "win.screen-off")
+            if self.phone_app:
+                tools.append("Show the whole phone", "win.whole-phone")
+            root.append_section(None, tools)
+            menu = Gio.Menu()
+            root.append_section(None, menu)
         if self.phone_app:
             pinned = apps.is_pinned(self.phone_app.phone_id, self.phone_app.app)
             menu.append("Unpin from the dock" if pinned else "Pin to the dock", "win.unpin" if pinned else "win.pin")
-            menu.append("Show the whole phone", "win.whole-phone")
+            if not moved:
+                menu.append("Show the whole phone", "win.whole-phone")
             if self.phone and self.phone.platform == "android" and self.settings.get("desktop_layout", True) is not False:
                 self.lookup_action("desktop-layout").set_state(GLib.Variant("b", self.wants_desktop_layout()))
                 menu.append("Desktop layout", "win.desktop-layout")
             menu.append("Phone files…", "win.phone-files")
-            menu.append("Take a screenshot", "win.screenshot")
+            if not moved:
+                menu.append("Take a screenshot", "win.screenshot")
             menu.append("Play sound here", "win.sound-here")
-            if self.phone and self.phone.platform == "android":
+            if android and not moved:
                 menu.append("Phone screen off", "win.screen-off")
             if camera:
                 menu.append_submenu("Use camera as webcam", camera)
@@ -919,22 +892,20 @@ class Window(Adw.ApplicationWindow):
                 menu.append_section(None, views)
             menu.append("Phone apps…", "win.phone-apps")
             menu.append("Phone files…", "win.phone-files")
-            menu.append("Take a screenshot", "win.screenshot")
+            if not moved:
+                menu.append("Take a screenshot", "win.screenshot")
             menu.append("Play sound here", "win.sound-here")
-            if self.phone and self.phone.platform == "android":
+            if android and not moved:
                 menu.append("Phone screen off", "win.screen-off")
             if camera:
                 menu.append_submenu("Use camera as webcam", camera)
             menu.append("Pair an iPhone for notifications…", "win.pair-iphone")
             menu.append("New window", "app.new-window")
             menu.append("Phones and settings…", "app.phones")
-        if window:
-            section = Gio.Menu()
-            section.append("Leave full screen" if self.is_fullscreen() else "Full screen", "win.fullscreen")
-            section.append("Minimize", "win.minimize-window")
-            section.append("Close", "window.close")
-            menu.append_section(None, section)
-        popover = Gtk.PopoverMenu(menu_model=menu, has_arrow=False, halign=Gtk.Align.CENTER if window else Gtk.Align.START)
+        section = Gio.Menu()
+        section.append("Leave full screen" if self.is_fullscreen() else "Full screen", "win.fullscreen")
+        root.append_section(None, section)
+        popover = Gtk.PopoverMenu(menu_model=root, has_arrow=False, halign=Gtk.Align.END if under else Gtk.Align.START)
         popover.set_parent(widget)
         point = Gdk.Rectangle()
         point.x, point.y, point.width, point.height = int(x), int(y), 1, 1
@@ -943,8 +914,8 @@ class Window(Adw.ApplicationWindow):
 
         def closed(menu_popover):
             self.menu_open = False
-            if not self.pointer_inside:
-                self._controls_rest()
+            if not self.pointer_inside and self.is_fullscreen():
+                self._float_later()
             GLib.idle_add(menu_popover.unparent)
 
         popover.connect("closed", closed)
@@ -1200,6 +1171,7 @@ class Window(Adw.ApplicationWindow):
             self._close_phone()
             self.phone = None
             self.set_title(NAME)
+            self.bar.name.set_label(NAME)
             self._show_status("phone-symbolic", "No phones yet",
                               f"Plug your phone in and set it up {set_up_where()}.", setup=True)
             return
@@ -1215,8 +1187,10 @@ class Window(Adw.ApplicationWindow):
             self.picker.set_selected(index)
         if self.phone_app:
             self.set_title(f"{self.phone_app.name} – {phone.name}")
+            self._show_app_icon()
         else:
             self.set_title(f"{phone.name} – {status_line(phone)}")
+            self.bar.name.set_label(phone.name)
         self._show_ada(phone)
         from .finder import UNTRUSTED
         from .service import CABLE_ONLY, DISCONNECTED
@@ -1883,7 +1857,8 @@ class Window(Adw.ApplicationWindow):
     def _fill_room(self):
         """The app's display made the size of the room its screen has, in the monitor's pixels."""
         self.flex_timer = 0
-        width, height = self.body.get_width() - 2 * bodies.RIM, self.body.get_height() - 2 * bodies.RIM
+        rim = bodies.rim(self.body.body, 1.0)
+        width, height = self.body.get_width() - 2 * rim, self.body.get_height() - 2 * rim
         if self._flexible() and width > 0 and height > 0:
             scale = self.picture.scale()
             self.device.resize(width * scale, height * scale)
@@ -1910,7 +1885,7 @@ class Window(Adw.ApplicationWindow):
 
     def _room_longer(self) -> float | None:
         """The longer side of the room the screen has inside the phone's rim."""
-        longer = max(self.body.get_width(), self.body.get_height()) - 2 * bodies.RIM
+        longer = max(self.body.get_width(), self.body.get_height()) - 2 * bodies.rim(self.body.body, 1.0)
         return longer if longer > 1 else None
 
     def _screen_longer(self) -> float | None:
@@ -1950,11 +1925,12 @@ class Window(Adw.ApplicationWindow):
             rotation = getattr(device, "rotation", 0) if device else 0
         cutout = True
         if self.own_screen() and shown:
-            # An app on a screen of its own: that screen's size, the phone's corners, no cutout.
-            grown = min(shown) / min(shape.screen)
-            shape = bodies.Body(shown, shape.corner * grown)
+            # An app on a screen of its own: that screen's size, under the bar as a window's
+            # content is, so no rim, corners or cutout (the window's own corners round it).
+            shape = bodies.Body(shown, 0.0, rimless=True)
             rotation, cutout = 0, False
         self.body.set_body(shape, rotation, cutout)
+        self._fit_bar()
         return shape, rotation
 
     def _closing(self, _window):

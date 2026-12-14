@@ -30,15 +30,34 @@ entry:focus-within { outline: 2px solid var(--ada-ring); outline-offset: 2px; }
 window:backdrop *:focus-visible, window:backdrop entry:focus-within { outline-color: transparent; }
 
 /* ---- Window and bar: one sheet, no band and no line under it ---- */
-/* (the phone's window is the phone alone: no sheet, corners or shadow of its own) */
-window.csd:not(.handset-window) { border-radius: 16px; box-shadow: var(--ada-e3); }
-window.csd:not(.handset-window):backdrop { box-shadow: var(--ada-e2); }
+window.csd { border-radius: 16px; box-shadow: var(--ada-e3); }
+window.csd:backdrop { box-shadow: var(--ada-e2); }
 window.maximized, window.tiled, window.fullscreen { border-radius: 0; }
 headerbar { min-height: 52px; background: var(--ada-ground); box-shadow: none; border: none; transition: background 160ms ease; }
 headerbar:backdrop, headerbar:backdrop label, headerbar:backdrop image { color: var(--ada-sub); }
 headerbar button, headerbar windowcontrols button { background: transparent; color: var(--ada-ink); padding: 0; min-width: 32px; }
 headerbar button:hover, headerbar windowcontrols button:hover { background: var(--ada-control-fill); }
 headerbar windowcontrols { margin-right: 8px; }
+/* The phone's window: the same sheet, its one bar over the phone or the app (topbar.py) */
+window.handset-window { background: var(--ada-ground); }
+window.handset-window.fullscreen { background: black; }
+.handset-bar { background: var(--ada-ground); color: var(--ada-ink); }
+.handset-bar label.handset-bar-name { font-size: 18px; font-weight: %STRONG%; font-variation-settings: "opsz" 18; }
+.handset-bar image.handset-app-icon { border-radius: 999px; }
+.handset-bar button.handset-tool { min-width: 32px; min-height: 32px; padding: 0; background: transparent; color: var(--ada-ink); }
+.handset-bar button.handset-tool image { -gtk-icon-size: 16px; }
+.handset-bar button.handset-tool:checked { background: var(--ada-accent-tint); color: var(--ada-accent-text); }
+.handset-bar button.handset-window-button { min-width: 28px; min-height: 28px; padding: 0; background: transparent; }
+.handset-bar button.handset-window-button:hover, .handset-bar button.handset-window-button:active { background-image: none; }
+.handset-bar button.handset-window-button image { min-width: 20px; min-height: 20px; border-radius: 999px;
+    -gtk-icon-size: 12px; background: var(--ada-hover); color: var(--ada-ink); transition: background 160ms ease; }
+.handset-bar button.handset-window-button:hover image { background-image: linear-gradient(var(--ada-hover), var(--ada-hover)); }
+.handset-bar button.handset-window-button:active image { background-image: linear-gradient(var(--ada-press), var(--ada-press)); }
+.handset-bar button.handset-window-button.close:hover image { background: var(--ada-bad); color: white; }
+window:backdrop .handset-bar label, window:backdrop .handset-bar button.handset-tool,
+window:backdrop .handset-bar button.handset-window-button image { color: var(--ada-sub); }
+/* Full screen it floats over the screen's top, a capsule of its own */
+.handset-bar.floating { background: var(--ada-raised); border-radius: 999px; box-shadow: var(--ada-e2); }
 toolbarview > .top-bar, toolbarview > .bottom-bar { box-shadow: none; border: none; background: var(--ada-ground); }
 scrolledwindow.ada-page { background: var(--ada-ground); }
 .ada-page > viewport, .ada-page > viewport > * { background: transparent; }

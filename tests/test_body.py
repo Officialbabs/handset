@@ -1,6 +1,7 @@
 """A phone's screen (body.py): an Android phone's corners and cutout as `dumpsys display` says them,
 an iPhone's by its model, kept for next time, and laid out at a size: the screen in its middle at the
-phone's shape, its rim round it, the cutout turning with it. No phone, no display."""
+phone's shape, its rim round it, the cutout turning with it; an app's own screen with no rim,
+filling its room. No phone, no display."""
 
 import os
 import tempfile
@@ -104,6 +105,13 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(shape.outer[:2], (0.0, 0.0))  # what stays put as the window comes round it
         self.assertEqual(shape.screen[0] - shape.outer[0], bodies.RIM)
         self.assertAlmostEqual(shape.outer[3], 800, places=3)  # as tall as fits, the room left at the right
+
+    def test_an_apps_own_screen_flat_and_filling_its_room(self):
+        body = bodies.Body((760, 464), 0.0, rimless=True)  # its display, in steps of 8, for 760 x 468
+        shape = bodies.layout(body, 0, 760, 468, middle=False)
+        self.assertEqual((shape.outer, shape.screen, shape.screen_radius), ((0, 0, 760, 468), (0, 0, 760, 468), 0))
+        shape = bodies.layout(body, 0, 900, 468, middle=False)  # widened, the display not caught up:
+        self.assertLess(shape.screen[2], 800)  # its picture at its own shape meanwhile
 
 
 if __name__ == "__main__":

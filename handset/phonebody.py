@@ -156,7 +156,8 @@ class PhoneBody(Gtk.Widget):
         shape = self.shape
         if not shape:
             return
-        if not self.bare:
+        glass = not (self.bare or self.body.rimless)  # an app's own screen meets the bar flat
+        if glass:
             outer = _rounded(shape.outer, shape.outer_radius)
             snapshot.push_rounded_clip(outer)
             snapshot.append_color(RIM_GLASS, _rect(shape.outer))
@@ -169,7 +170,7 @@ class PhoneBody(Gtk.Widget):
         if shape.cutout:
             self._cutout(snapshot, *shape.cutout)
         snapshot.pop()
-        if not self.bare:
+        if glass:
             snapshot.append_border(screen, [1, 1, 1, 1], [RIM_INNER] * 4)
         if self.ring:
             snapshot.append_border(screen, [RING_WIDTH] * 4, [self.ring] * 4)

@@ -141,16 +141,16 @@ button in Phones and settings adds one:
 
 The window is the phone's screen as the phone has it: its rounded corners, and its notch, punch
 hole or Dynamic Island where it has one (an Android phone says its shape; an iPhone's comes from its
-model), in a hairline of light glass. There's no title bar: the small pill above the phone is
-the window's. Drag it to move the window; click it and it opens into a row of its options (a
-screenshot, Phone screen off on Android, the phone's menu, Full screen, Minimize and Close), or,
-when the window is too narrow for the row, into a list over the phone. Right-clicking round it
-opens the phone's menu too. Drag any of the phone's corners to resize the window. Everything on
-the phone's screen is the phone's: drags, double taps and long presses go to it.
+model), in a hairline of light glass. Above it is the window's one bar: the phone's name, its
+tools (a screenshot, and Phone screen off on Android), then More (the phone's menu), Minimize and
+Close. Drag the bar anywhere but a button to move the window; right-click it for the phone's menu
+too. In a narrow window the name gives way first, then the tools, which More's menu lists first.
+Drag any of the phone's corners to resize the window. Everything on the phone's screen is the
+phone's: drags, double taps and long presses go to it.
 
-**Full screen** (F11, or the pill's button): the phone on black, as large as the screen allows,
-with no rim; the pill comes in at the top while the pointer is near it. F11 again, or the pill's
-button, leaves it. A maximized window is on black too.
+**Full screen** (F11, or Full screen in More's menu): the phone on black, as large as the screen
+allows, with no rim; the bar floats in at the top while the pointer is near it. F11 again, or
+Leave full screen in its menu, leaves it.
 
 **Phone view or Desktop view** (Android, in the phone's menu): Phone view shows the phone's screen
 as it is. Desktop view shows a desktop instead, on a wide screen of its own at this computer's
@@ -183,10 +183,10 @@ phone.
   punctuation only.
 - **Shortcuts:** Ctrl+B back, Ctrl+H home, Ctrl+R recent apps, Ctrl+N notifications, F11 full
   screen, Ctrl+P next phone, Ctrl+Shift+A the phone's apps, Ctrl+W close.
-- **Screenshots:** the camera button in the options pill, Ctrl+Shift+S or Print saves the phone's
+- **Screenshots:** the camera button in the bar, Ctrl+Shift+S or Print saves the phone's
   screen at its native resolution to Pictures › Screenshots and copies it to the clipboard. The
   capture is taken on the phone itself; an app's window captures that app's screen.
-- **Phone screen off (Android):** the brightness button in the options pill, Phone screen off in its menu,
+- **Phone screen off (Android):** the brightness button in the bar, Phone screen off in its menu,
   or Ctrl+Shift+O turns the phone's own screen off while its window keeps showing and working it.
   The phone keeps its own screen-off time: using it from the window keeps it awake, and left alone
   it goes to sleep.
@@ -230,14 +230,15 @@ computer's apps, with its own icon and a name such as "WhatsApp (‹phone name�
   only when the app updates.
 
 **Phone apps…** in the phone's menu (or Ctrl+Shift+A) lists the phone's apps, to open or pin one.
-An app's window is its phone too (an Android app's screen of its own, without the phone's cutout),
-with the phone button first among its options (it opens the whole phone).
+An app's window has the same bar, with the phone's Back and the app's icon at its start and a
+phone button among its tools (it opens the whole phone). An Android app's own screen sits flat
+under the bar, edge to edge, and where it resizes with the window the bar has Maximize too.
 
 - **On Android**, each app gets a virtual screen of its own on the phone, showing only that app.
   - **Desktop layout:** that screen is wide (16:10) and at this computer's own scale, so apps lay
     out as they do on a tablet or a computer: side-by-side panes, wider lists, more on screen.
     Apps made only for phones may show at phone width in the middle. **Desktop layout** in an
-    app's window menu (the options pill, or right-click its rim) puts that one app back in its
+    app's window menu (More in its bar, or right-click the bar) puts that one app back in its
     phone layout, and **Android apps in desktop layout** in Handset's settings does it for all of
     them. The screen resizes with the window: make the window wider, maximize it or go full
     screen, and the app lays itself out again to fill it.

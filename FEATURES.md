@@ -146,21 +146,25 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
     kept. An iPhone's come from its model: the notch (iPhone X to 14), the Dynamic Island (14 Pro
     on), or square corners (SE, 8).
   - **The cutout drawn where it is,** turning with the screen; an Android app's own screen has none.
-- **Moving:** drag the options pill (or round it), or drag with the middle mouse button. The phone
+- **Moving:** drag the bar anywhere but a button, or drag with the middle mouse button. The phone
   itself never moves the window: drags and double taps on it are the phone's.
-- **Full screen:** F11 or the pill's Full screen button. The phone sits on black, as large as the
-  screen allows, with no rim, and its pill floats over the top of the screen while the pointer is
-  near it (it fades a moment after the pointer leaves). A maximized window is on black too. A
-  double-click round the pill leaves the window as it is: maximized, the phone would only sit in
-  the middle of the screen, out of reach of its corners.
+- **Full screen:** F11, or Full screen in More's menu. The phone sits on black, as large as the
+  screen allows, with no rim, and the bar floats over the top of the screen while the pointer is
+  near it (it fades a moment after the pointer leaves). A double-click on the bar leaves the window
+  as it is: maximized, the phone would only sit in the middle of the screen, out of reach of its
+  corners.
 - **Resizing** from any of the phone's four corners (or the window's edges) keeps the phone's
   shape; let go and the window comes back round the phone. The phone keeps to the window's top
   left meanwhile, so it doesn't jump when the window does.
-- **Options pill** above the phone: clicked, it opens into a row of a screenshot button, Phone
-  Screen Off (Android), the phone's menu (also a right-click round the pill or on the rim), Full
-  Screen, Minimize and Close. A
-  window too narrow for the row gets them as a list over the phone instead. It dims while the
-  pointer is away, and closes once an option is taken or the pointer has been gone a moment.
+- **The bar** above the phone, 52 high, on the same sheet as the window with no line under it: the
+  phone's name; its tools, each one click (a screenshot, Phone Screen Off on Android); then More
+  (the phone's menu, also a right-click on the bar or the rim), Minimize and Close. In a narrow
+  window the name gives way first, then the tools, which More's menu then lists first; More and
+  the window buttons always stay. In an inactive window its words and glyphs turn grey.
+- **An app's window** has the same bar, with the phone's Back and the app's icon at its start and
+  Show the whole phone among its tools. An Android app's own screen sits flat under the bar, edge
+  to edge, its corners the window's. Where the app resizes with its window (desktop layout, or
+  Desktop view), the bar has Maximize too, and maximized it fills the screen.
 - **Remembered sizes:** each phone's window reopens at its last size. App windows share one size:
   the last size given to any of them, starting at 90% of the screen's height. Android apps in
   desktop layout share a wide one, starting at their screen's own size.
@@ -188,7 +192,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
     to the phone's screen (`vd_destroy_content=false`).
   - **Its own size,** remembered apart from the phone view's.
 - **Click to wake:** clicking a sleeping phone's window wakes the phone.
-- **Phone screen off (Android):** the brightness button in the options pill, Phone screen off in the
+- **Phone screen off (Android):** the brightness button in the bar, Phone screen off in the
   phone's menu, or **Ctrl+Shift+O** turns the phone's own display off while the window keeps showing and
   controlling it, through scrcpy's server (Android's display control).
   - **Sleeps as ever:** the phone keeps its own screen-off time. Using it from the window counts as
@@ -281,7 +285,7 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 
 ## 5. Screenshots
 
-- **Taking one:** the camera button in the options pill, **Ctrl+Shift+S**, or **Print**.
+- **Taking one:** the camera button in the bar, **Ctrl+Shift+S**, or **Print**.
 - **Source and size:** captured on the phone itself, at its native resolution.
 - **Where it goes:** saved to Pictures › Screenshots and copied to the clipboard.
 - **App windows** capture the app's own screen.

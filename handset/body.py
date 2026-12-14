@@ -32,12 +32,13 @@ class Body:
     screen: tuple[int, int]  # the screen's pixels, upright
     corner: float  # the screen's corners' radius, in those pixels
     cutout: Cutout | None = None
+    rimless: bool = False  # an app's own screen, under the window's bar: no glass round it
 
     @staticmethod
     def from_dict(data: dict) -> Body | None:
         try:
             cutout = Cutout(**data["cutout"]) if data.get("cutout") else None
-            return Body(tuple(data["screen"]), float(data["corner"]), cutout)
+            return Body(tuple(data["screen"]), float(data["corner"]), cutout, bool(data.get("rimless", False)))
         except (KeyError, TypeError, ValueError):
             return None
 
@@ -167,6 +168,7 @@ def android_body(phone_id: str, serial: str, screen: tuple[int, int]) -> Body:
 # ---- Where it goes --------------------------------------------------------------------------------
 
 RIM = 2.0  # the glass round the screen, a hairline (the window's pixels)
+SNAP = 8  # an app's own screen this near its room fills it (body.layout)
 
 
 @dataclass
@@ -200,9 +202,9 @@ def _turn_box(box: tuple[float, float, float, float], screen: tuple[int, int], r
     return box
 
 
-def rim(_body: Body, _scale: float) -> float:
-    """The glass rim's thickness, whatever the screen's size."""
-    return RIM
+def rim(body: Body | None, _scale: float) -> float:
+    """The glass rim's thickness, whatever the screen's size (none round an app's own screen)."""
+    return 0.0 if body is not None and body.rimless else RIM
 
 
 def outer_size(body: Body, rotation: int, scale: float) -> tuple[float, float]:
@@ -236,6 +238,11 @@ def layout(body: Body, rotation: int, width: float, height: float, cutout: bool 
     glass = rim(body, scale)
     screen = (ox + glass, oy + glass, shown_w * scale, shown_h * scale)
     screen_radius = body.corner * scale
+    if body.rimless and 0 <= width - outer_w <= SNAP and 0 <= height - outer_h <= SNAP:
+        # An app's own screen a step short of its room (its display goes in steps of 8): the
+        # room is all screen, the picture in the middle of it, no strip of window under it.
+        ox, oy, outer_w, outer_h = 0.0, 0.0, float(width), float(height)
+        screen = (0.0, 0.0, float(width), float(height))
     shape = Layout((ox, oy, outer_w, outer_h), screen_radius + glass, screen, screen_radius, scale=scale)
     if cutout and body.cutout:
         x, y, w, h = _turn_box((body.cutout.x, body.cutout.y, body.cutout.width, body.cutout.height),
