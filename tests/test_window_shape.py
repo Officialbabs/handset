@@ -174,3 +174,40 @@ class DesktopLayoutTest(unittest.TestCase):
         self.assertEqual(holder.key(), "apps")
         holder.desktop_layout = True
         self.assertEqual(holder.key(), "apps-desktop")
+
+
+class RealMouseTest(unittest.TestCase):
+    """An app's window in desktop layout has a real mouse on the phone: the pointer hovers, and a
+    right-click is the app's own. Anywhere else a right-click goes back."""
+
+    def window(self, mouse):
+        sent = []
+        device = SimpleNamespace(mouse=mouse, awake=True, hover=lambda *a: sent.append(("hover",) + a),
+                                 mouse_button=lambda *a: sent.append(("button",) + a))
+        fit = SimpleNamespace(to_screen=lambda x, y: (int(x * 2), int(y * 2)),
+                              clamp=lambda x, y: (int(x * 2), int(y * 2)))
+        holder = SimpleNamespace(device=device, finger=None, pointer=(5.0, 6.0), hover_timer=1, secondary_at=None,
+                                 own_screen=lambda: True, _fit=lambda: fit,
+                                 _key=lambda name: sent.append(("key", name)))
+        holder._real_mouse = lambda: Window._real_mouse(holder)
+        return holder, sent
+
+    def test_right_click_is_the_apps_own(self):
+        holder, sent = self.window(mouse=True)
+        Window._secondary_down(holder, None, 10, 20)
+        Window._secondary_up(holder, None, 1, 1)
+        self.assertEqual(sent, [("button", 2, True, 20, 40), ("button", 2, False, 22, 42)])
+
+    def test_right_click_goes_back_without_one(self):
+        holder, sent = self.window(mouse=False)
+        Window._secondary_down(holder, None, 10, 20)
+        Window._secondary_up(holder, None, 1, 1)
+        self.assertEqual(sent, [("key", "back")])
+
+    def test_the_pointer_hovers(self):
+        holder, sent = self.window(mouse=True)
+        Window._hover(holder)
+        self.assertEqual((sent, holder.hover_timer), ([("hover", 10, 12)], 0))
+        holder.finger = (1.0, 1.0)  # a finger down: no hover
+        Window._hover(holder)
+        self.assertEqual(len(sent), 1)

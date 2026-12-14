@@ -1237,6 +1237,11 @@ def app_versions(serial: str) -> dict[str, str]:
 INJECT_KEYCODE, INJECT_TEXT, INJECT_TOUCH, START_APP, RESET_VIDEO = 0, 1, 2, 16, 17
 DOWN, UP, MOVE = 0, 1, 2
 FINGER = -2  # scrcpy's "generic finger" pointer
+# Its mouse: a hover, or a press of any button but the first, reaches Android as a real mouse's
+# (the first alone is a finger's). Android's button bits.
+MOUSE = -1
+HOVER_MOVE = 7
+BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_TERTIARY, BUTTON_BACK, BUTTON_FORWARD = 1, 2, 4, 8, 16
 PINCH_POINTER = 0x100  # a pinch's fingers: pointers of their own from here
 KEYCODES = {
     "back": 4, "enter": 66, "delete": 67, "forward_delete": 112, "tab": 61, "escape": 111,
@@ -1280,12 +1285,15 @@ class Scroller:
         return scroll_message(x, y, size, *notches) if any(notches) else None
 
 
-def touch_message(action: int, x: int, y: int, size: tuple[int, int], pointer: int = FINGER) -> bytes:
+def touch_message(action: int, x: int, y: int, size: tuple[int, int], pointer: int = FINGER,
+                  button: int = 0, buttons: int = 0) -> bytes:
     """A finger down, moving or up at (x, y) of a video `size` big: the server drops one whose
-    size isn't the video's as it is now. Several at once each have a pointer of their own."""
+    size isn't the video's as it is now. Several at once each have a pointer of their own. The
+    mouse's (MOUSE) has the button that changed and the buttons held after it."""
     width, height = size
-    pressure = 0 if action == UP else 0xFFFF
-    return struct.pack(">BBqiiHHHii", INJECT_TOUCH, action, pointer, x, y, width, height, pressure, 0, 0)
+    pressure = 0 if action in (UP, HOVER_MOVE) else 0xFFFF
+    return struct.pack(">BBqiiHHHii", INJECT_TOUCH, action, pointer, x, y, width, height, pressure, button,
+                       buttons)
 
 
 # Ctrl (and Shift) with a letter, as a keyboard sends them: select all, copy, cut, paste, undo and
@@ -1414,6 +1422,10 @@ class AppScreen:
         self.pressed = False
         self.finger = (0, 0)  # where the finger is (or was last)
         self.held: list[tuple[int, int]] = []  # a pinch's fingers, while they're down
+        # In desktop layout the pointer is a real mouse's: it hovers, and its right button is the
+        # app's own (its menus).
+        self.mouse = desktop is not None
+        self.buttons = 0  # the mouse's buttons held (but its first, a finger's)
         self.stopped = False
         self.problem: str | None = None  # what the server said went wrong
 
@@ -1707,6 +1719,24 @@ class AppScreen:
         if self.live_touch and self.pressed:
             self.finger = self._at(x, y)
             self._send(touch_message(MOVE, *self.finger, self.shown))
+
+    def hover(self, x: int, y: int):
+        """The pointer over (x, y), no button down: what's under it lights up, as for a mouse."""
+        if self.mouse and self.live_touch and not self.pressed and not self.buttons:
+            self._send(touch_message(HOVER_MOVE, *self._at(x, y), self.shown, MOUSE))
+
+    def mouse_button(self, button: int, down: bool, x: int, y: int):
+        """A mouse button but the first (BUTTON_SECONDARY…) pressed or let go at (x, y), as
+        Android's own: a right-click opens an app's menu where it has one."""
+        if not (self.mouse and self.live_touch):
+            return
+        at = self._at(x, y)
+        if down:
+            self.buttons |= button
+            self._send(touch_message(DOWN, *at, self.shown, MOUSE, button, self.buttons))
+        elif self.buttons & button:
+            self.buttons &= ~button
+            self._send(touch_message(UP, *at, self.shown, MOUSE, button, self.buttons))
 
     def fingers(self, points: list[tuple[int, int]]):
         """Several fingers at once (a pinch), each a pointer of its own; none: all up."""

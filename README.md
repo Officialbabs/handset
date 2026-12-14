@@ -161,9 +161,12 @@ button, leaves it. A maximized window is on black too.
   they scroll as a finger would.
 - **Pinch:** pinch on the touchpad, or hold Ctrl and use the scroll wheel, to zoom with two fingers
   on the phone.
-- **Other buttons:** right-click goes back, middle-click goes home, and dragging with the middle
-  button moves the window. Resizing from a corner keeps the phone's shape: let go, and the
-  window comes back round the phone.
+- **Other buttons:** right-click goes back, as does a mouse's back button; middle-click goes home,
+  and dragging with the middle button moves the window. Resizing from a corner keeps the phone's
+  shape: let go, and the window comes back round the phone.
+- **A real mouse in desktop layout:** in an Android app's window in desktop layout, the pointer
+  hovers as a mouse does (buttons and links light up) and right-click is the app's own, opening
+  its menu where it has one. Esc or the mouse's back button goes back there.
 - **Keyboard:** typing goes to the phone. Enter, Backspace, Tab, the arrow keys, Home and End work
   as they do on the phone, and Escape goes back. Android accepts plain letters, digits and
   punctuation only.

@@ -89,6 +89,10 @@ PICTURE_TRIES = 3
 
 # A middle-button press that moves further than this drags the window instead of going home.
 MOVE_SLOP = 6
+# A real mouse's pointer (an app in desktop layout) reaches the phone at most this often.
+HOVER_MS = 16
+# GTK's numbers for a mouse's side buttons, back and forward.
+MOUSE_BACK, MOUSE_FORWARD = 8, 9
 # The most of the monitor the window takes either way, leaving room for the desktop's own bars.
 SCREEN_SHARE = 0.9
 # App windows share one size (and whether they're maximized): the one any was given last.
@@ -334,6 +338,8 @@ class Window(Adw.ApplicationWindow):
         self.pad_scrolled = False  # the touchpad's last scroll went as a wheel's: a flick throws it
         self.pad_history: list[tuple[int, float, float]] = []  # its last moves: (event time, dx, dy)
         self.pointer = (0.0, 0.0)
+        self.hover_timer = 0
+        self.secondary_at: tuple[float, float] | None = None  # a right-click held as the app's own
         self.finger: tuple[float, float] | None = None
         self.press_started = 0.0
         self.moved = 0.0
@@ -574,16 +580,22 @@ class Window(Adw.ApplicationWindow):
         drag.connect("drag-update", self._drag_update)
         drag.connect("drag-end", self._drag_end)
         self.screen.add_controller(drag)
-        back = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
-        back.connect("pressed", lambda *_a: self._key("back"))
-        self.screen.add_controller(back)
+        # Right-click: Back; in desktop layout the app's own (its menus), Esc going back there.
+        secondary = Gtk.GestureDrag(button=Gdk.BUTTON_SECONDARY)
+        secondary.connect("drag-begin", self._secondary_down)
+        secondary.connect("drag-end", self._secondary_up)
+        self.screen.add_controller(secondary)
+        # A mouse's back button goes back, as it does in a browser.
+        side = Gtk.GestureClick(button=MOUSE_BACK)
+        side.connect("pressed", lambda *_a: self._key("back"))
+        self.screen.add_controller(side)
         middle = Gtk.GestureDrag(button=Gdk.BUTTON_MIDDLE)
         middle.connect("drag-begin", lambda *_a: setattr(self, "moving", False))
         middle.connect("drag-update", self._middle_drag)
         middle.connect("drag-end", self._middle_end)
         self.screen.add_controller(middle)
         motion = Gtk.EventControllerMotion()
-        motion.connect("motion", lambda _c, x, y: setattr(self, "pointer", (x, y)))
+        motion.connect("motion", self._pointer_moved)
         self.screen.add_controller(motion)
         # A touchpad's pinch, as two fingers pinching on the phone (to zoom a map, a photo).
         zoom = Gtk.GestureZoom()
@@ -1838,6 +1850,43 @@ class Window(Adw.ApplicationWindow):
         if gesture:
             end = self._snapped(fit, *gesture.end) if gesture.end else None
             self.device.gesture(Gesture(gesture.kind, self._snapped(fit, *gesture.start), end, gesture.ms))
+
+    def _real_mouse(self) -> bool:
+        """The pointer is a real mouse's on the phone (an app's window in desktop layout)."""
+        return bool(getattr(self.device, "mouse", False)) and self.own_screen()
+
+    def _pointer_moved(self, _controller, x: float, y: float):
+        self.pointer = (x, y)
+        if self.finger is None and not self.hover_timer and self._real_mouse():
+            self.hover_timer = GLib.timeout_add(HOVER_MS, self._hover)
+
+    def _hover(self):
+        """The pointer's latest place, as a mouse hovering there: no more often than HOVER_MS."""
+        self.hover_timer = 0
+        fit = self._fit()
+        point = fit.to_screen(*self.pointer) if fit and self.finger is None and self._real_mouse() else None
+        if point:
+            self.device.hover(*point)
+        return GLib.SOURCE_REMOVE
+
+    def _secondary_down(self, _gesture, x: float, y: float):
+        from .android import BUTTON_SECONDARY
+
+        fit = self._fit()
+        point = fit.to_screen(x, y) if fit and self._real_mouse() else None
+        self.secondary_at = (x, y) if point else None
+        if point:
+            self.device.mouse_button(BUTTON_SECONDARY, True, *point)
+        else:
+            self._key("back")
+
+    def _secondary_up(self, _gesture, dx: float, dy: float):
+        from .android import BUTTON_SECONDARY
+
+        fit, at = self._fit(), self.secondary_at
+        self.secondary_at = None
+        if at and fit and self.device:
+            self.device.mouse_button(BUTTON_SECONDARY, False, *fit.clamp(at[0] + dx, at[1] + dy))
 
     def _middle_drag(self, gesture, dx, dy):
         """Dragged with the middle button: the window moves, as by a title bar."""

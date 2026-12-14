@@ -298,6 +298,10 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
     display the size of the phone's screen, at the phone's density. It's remembered.
   - **For all apps:** **Android apps in desktop layout** in Handset's settings
     (`"desktop_layout"` in `settings.json`).
+  - **A real mouse:** the pointer reaches the app as a mouse, not a finger. Hovering lights up
+    what's under it (at most every 16 ms), and right-click is the app's own secondary click, so an
+    app's context menu opens. Esc or the mouse's back button goes back instead. The left button
+    still acts as a finger, as scrcpy's server sends a first-button-only press.
   - **Fixed size:** scrcpy's server 3.3 can't resize a virtual display, so resizing the window
     scales the app's screen.
 - **Closing the window closes the app.**

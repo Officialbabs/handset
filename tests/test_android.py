@@ -600,6 +600,51 @@ class AppScreenTest(FakeAdb):
         sent = [m for m in self.logged("control.jsonl") if m["type"] == "touch"]
         self.assertEqual(sent[0]["size"], [1024, 640])
 
+    def test_a_real_mouse_in_desktop_layout(self):
+        """In desktop layout the pointer hovers, and a right-click is the app's own: scrcpy's mouse
+        pointer, its button and the buttons held. The first button stays a finger's."""
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), "org.example.chat", frames.append, lambda: None,
+                           touch.append, ended.append, desktop=(1024, 640, 160))
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            screen.hover(300, 200)
+            screen.mouse_button(android.BUTTON_SECONDARY, True, 310, 205)
+            screen.hover(320, 210)  # nothing while a button's down
+            screen.mouse_button(android.BUTTON_SECONDARY, False, 312, 206)
+            screen.mouse_button(android.BUTTON_SECONDARY, False, 312, 206)  # nothing: it's up
+            screen.press(50, 60)
+            screen.release()
+            spin(lambda: len(self.control_said("touch")) >= 5)
+        finally:
+            screen.stop()
+        said = [(m["action"], m.get("pointer"), m.get("button"), m.get("buttons"), m["x"], m["y"])
+                for m in self.control_said("touch")]
+        self.assertEqual(said, [(android.HOVER_MOVE, "mouse", 0, 0, 300, 200),
+                                (android.DOWN, "mouse", 2, 2, 310, 205),
+                                (android.UP, "mouse", 2, 0, 312, 206),
+                                (android.DOWN, None, None, None, 50, 60),
+                                (android.UP, None, None, None, 50, 60)])
+
+    def test_no_mouse_in_phone_layout(self):
+        """An app in its phone layout keeps the pointer a finger: no hovers, no right button."""
+        frames, touch, ended = [], [], []
+        screen = AppScreen(Link("FAKE7", (1080, 2400), 0), "org.example.chat", frames.append, lambda: None,
+                           touch.append, ended.append)
+        screen.start()
+        try:
+            spin(lambda: (touch and frames) or ended, seconds=20)
+            self.assertFalse(screen.mouse)
+            screen.hover(300, 200)
+            screen.mouse_button(android.BUTTON_SECONDARY, True, 300, 200)
+            screen.press(50, 60)
+            screen.release()
+            spin(lambda: len(self.control_said("touch")) >= 2)
+        finally:
+            screen.stop()
+        self.assertEqual([m.get("pointer") for m in self.control_said("touch")], [None, None])
+
     def test_an_app_moved_in(self):
         """Another app's window opened this one: its task, as it is, moves to this screen."""
         with open(os.path.join(self.tmp.name, "tasks"), "w") as file:
