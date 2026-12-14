@@ -40,19 +40,28 @@ def runtime_dir() -> str:
     return os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/handset-{os.getuid()}"
 
 
-def shown_words(until: float, now: float | None = None) -> str:
-    """The switch's line while visible: the minutes left, rounded up (short: the pill is narrow)."""
+# The switch's line while only Quick Share listens (AirDrop's radio couldn't come up: the
+# Wi-Fi on a channel AirDrop can't share, say). Short: the pill is narrow.
+ANDROID_ONLY = "Android only"
+
+
+def shown_words(until: float, now: float | None = None, airdrop: bool = True) -> str:
+    """The switch's line while visible: the minutes left, rounded up (short: the pill is narrow);
+    without AirDrop, that only Android phones can send."""
+    if not airdrop:
+        return ANDROID_ONLY
     left = max(0.0, until - (time.time() if now is None else now))
     return f"{max(1, int(-(-left // 60)))} min left"
 
 
-def say_shown(until: float | None):
-    """Visible until `until`, or not (None), in the runtime folder's two files."""
+def say_shown(until: float | None, airdrop: bool = True):
+    """Visible until `until`, or not (None), in the runtime folder's two files; `airdrop`: with
+    AirDrop too, not Quick Share alone."""
     folder = runtime_dir()
     shown, words = os.path.join(folder, SHOWN_FILE), os.path.join(folder, WORDS_FILE)
     try:
         # The words first, so the switch never shows on with the last time's line.
-        GLib.file_set_contents(words, ((shown_words(until) if until else "Off") + "\n").encode())
+        GLib.file_set_contents(words, ((shown_words(until, airdrop=airdrop) if until else "Off") + "\n").encode())
         if until:
             GLib.file_set_contents(shown, f"{os.getpid()}\n".encode())
         elif os.path.exists(shown):
@@ -206,7 +215,7 @@ class Nearby:
         self.until = time.time() + seconds
         self.timer = GLib.timeout_add_seconds(seconds, self._time_up)
         self.ticker = GLib.timeout_add_seconds(60, self._tick)
-        say_shown(self.until)
+        say_shown(self.until, bool(self.airdrop))
         self._show_status(troubles)
         return None
 
@@ -236,7 +245,7 @@ class Nearby:
         if not self.visible:
             self.ticker = 0
             return False
-        say_shown(self.until)
+        say_shown(self.until, bool(self.airdrop))
         return True
 
     def _time_up(self):
@@ -347,6 +356,7 @@ class Nearby:
             if why:
                 self._say("AirDrop stopped", why[:1].upper() + why[1:] + ".")
             if self.visible:
+                say_shown(self.until, False)
                 self._show_status([f"AirDrop: {why}"] if why else [])
             else:
                 self.hide()

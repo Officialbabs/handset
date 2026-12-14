@@ -365,6 +365,21 @@ class NearbyTest(unittest.TestCase):
         self.near.show(600)
         self.assertEqual(self.switch(), (False, "Off"))
 
+    def test_the_switch_says_android_only_without_airdrop(self):
+        """AirDrop's radio refused (the Wi-Fi on a channel it can't share): Quick Share still
+        listens, and the switch doesn't claim AirDrop does."""
+        self.near.airdrop_maker = lambda n, s: "Owly isn't installed"
+        self.near.show(600)
+        self.assertEqual(self.switch(), (True, nearby.ANDROID_ONLY))
+        # Its radio going down after it started says the same.
+        self.near.airdrop_maker = lambda n, s: self.drop
+        self.near.show(600)
+        self.assertEqual(self.switch(), (True, "10 min left"))
+        self.near._down("airdrop", "Your Wi-Fi network is on 2412 MHz, but AirDrop can only share channel 6, 44 or 149 with it")
+        self.assertEqual(self.switch(), (True, nearby.ANDROID_ONLY))
+        self.near._tick()
+        self.assertEqual(self.switch(), (True, nearby.ANDROID_ONLY))
+
     def test_the_minutes_left(self):
         self.assertEqual(nearby.shown_words(1000.0, now=400.0), "10 min left")
         self.assertEqual(nearby.shown_words(1000.0, now=401.0), "10 min left")
