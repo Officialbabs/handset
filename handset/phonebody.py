@@ -62,6 +62,10 @@ class PhoneBody(Gtk.Widget):
         self.ring: Gdk.RGBA | None = None  # Ada at work (or a drop coming): round the screen
         self.bare = False  # full screen: the screen alone, no rim
         self.shape: bodies.Layout | None = None
+        # Told the room it's given each time that changes, however it came to change: tiled by
+        # the desktop (a strip's column, or its column made full width), GTK says nothing else.
+        self.on_room = None
+        self.room: tuple[int, int] | None = None
         self.child = child
         child.set_parent(self)
         self.grips = []
@@ -128,6 +132,10 @@ class PhoneBody(Gtk.Widget):
     def do_size_allocate(self, width: int, height: int, _baseline: int):
         if not self.child:
             return
+        if (width, height) != self.room:
+            self.room = (width, height)
+            if self.on_room:
+                self.on_room(width, height)
         filled = self._filled()
         self.shape = bodies.layout(self.body, self.rotation, width, height, self.show_cutout, middle=filled)
         ox, oy, ow, oh = self.shape.outer

@@ -5,6 +5,7 @@ where there's room, as a list where there isn't. Stand-in windows: no display, n
 
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from handset import body as bodies
 from handset.window import CONTROLS, Window
@@ -350,3 +351,88 @@ class DesktopViewTest(unittest.TestCase):
         holder.picture_timer, holder.frames_seen, holder.picture_tries = 1, 0, 0
         Window._picture_check(holder, 0)
         self.assertEqual(holder.picture_tries, 0)
+
+
+class RoomTest(unittest.TestCase):
+    """The phone's rim says the room it's given whenever that changes, however it changed (a tiled
+    window's resize reaches no GTK size notice), once per change."""
+
+    def test_told_once_per_change(self):
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk
+
+        from handset.phonebody import PhoneBody
+
+        body = PhoneBody(Gtk.Label(label="screen"))
+        told = []
+        body.on_room = lambda width, height: told.append((width, height))
+        for size in ((400, 800), (400, 800), (900, 800), (900, 800), (640, 800)):
+            PhoneBody.do_size_allocate(body, *size, -1)
+        self.assertEqual(told, [(400, 800), (900, 800), (640, 800)])
+
+    def test_the_window_refits_its_app(self):
+        """Told of new room, a flexible app's window fits the app's display to it a moment later,
+        and remembers its size; a phone-shaped one leaves both to GTK's own size notices."""
+        from handset import window as windows
+
+        for flexible, timers in ((True, [windows.FLEX_MS, 600]), (False, [])):
+            holder = SimpleNamespace(flex_timer=0, size_timer=0, _flexible=lambda: flexible,
+                                     _fill_room=None, _remember_size=None)
+            with mock.patch.object(windows.GLib, "timeout_add", side_effect=lambda ms, _f: ms) as added:
+                windows.Window._room_changed(holder, remember=True)
+            self.assertEqual([call.args[0] for call in added.call_args_list], timers)
+
+
+class DoubleClickTest(unittest.TestCase):
+    def test_handles_keep_the_window_as_it_is(self):
+        """The strip above the phone and the status page catch a double-click before GTK's handle
+        would maximise the window: a primary-button gesture, in the capture phase."""
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        from gi.repository import Gtk
+
+        from handset.window import keep_on_double_click
+
+        handle = Gtk.WindowHandle(child=Gtk.Box())
+        gesture = keep_on_double_click(handle)
+        self.assertEqual(gesture.get_propagation_phase(), Gtk.PropagationPhase.CAPTURE)
+        self.assertEqual(gesture.get_button(), 1)
+        self.assertIn(gesture, list(handle.observe_controllers()))
+
+
+class FlexibleSizeTest(unittest.TestCase):
+    """A desktop-layout window remembers the room its app has, not its picture of the moment."""
+
+    def holder(self, flexible, width, height, box):
+        from handset import window as windows
+
+        settings = {"sizes": {}, "maximized": {}}
+        holder = SimpleNamespace(size_timer=1, phone=SimpleNamespace(id="phone1"), settings=settings,
+                                 is_maximized=lambda: False, is_fullscreen=lambda: False,
+                                 size_key=lambda _id: "apps-desktop", _flexible=lambda: flexible,
+                                 _keep_shape=lambda: None,
+                                 body=SimpleNamespace(get_width=lambda: width, get_height=lambda: height,
+                                                      screen_box=lambda: box))
+        holder._room_longer = lambda: windows.Window._room_longer(holder)
+        holder._screen_longer = lambda: windows.Window._screen_longer(holder)
+        return holder
+
+    def test_the_room_not_the_picture(self):
+        from handset import window as windows
+
+        # A narrow tall column: the landscape picture still in it is small, the room isn't.
+        holder = self.holder(True, 345, 718, (2, 250, 341, 213))
+        with mock.patch.object(windows, "save_settings"):
+            windows.Window._remember_size(holder)
+        self.assertEqual(holder.settings["sizes"]["apps-desktop"], 718 - 2 * windows.bodies.RIM)
+
+    def test_a_phone_shaped_window_its_picture(self):
+        from handset import window as windows
+
+        holder = self.holder(False, 345, 718, (2, 2, 341, 714))
+        with mock.patch.object(windows, "save_settings"):
+            windows.Window._remember_size(holder)
+        self.assertEqual(holder.settings["sizes"]["apps-desktop"], 714)

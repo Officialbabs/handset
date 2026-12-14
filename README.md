@@ -244,7 +244,8 @@ with the phone button first among its options (it opens the whole phone).
   - The phone's own screen carries on as it was, and an app that was open there moves over.
   - Closing the window closes the app.
   - The app's screen sleeps with the phone and stays dark while the phone is locked. The window
-    wakes the phone and says when to unlock it.
+    wakes the phone and says when to unlock it. Using the app's window counts as using the phone,
+    so the phone doesn't go to sleep and lock while you work in it.
   - This needs scrcpy's server, which `install.sh` fetches.
   - Apps that block screen sharing (banking, some video apps) show black, as they do when
     mirrored.

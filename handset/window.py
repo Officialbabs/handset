@@ -101,6 +101,8 @@ SCREEN_SHARE = 0.9
 APPS_SIZE = "apps"
 # An Android app's window in desktop layout (android.desktop_display): wide, so a size of its own.
 APPS_DESKTOP_SIZE = "apps-desktop"
+# The least of a remembered desktop-layout window's longer side worth opening one at (pixels).
+SMALLEST_DESKTOP = 400
 # A phone's window in Desktop view, its size kept as "<phone id>/desktop".
 DESKTOP_VIEW = "desktop"
 # Sizes kept from this on are the person's own (before, the default was smaller): settings.
@@ -221,6 +223,28 @@ def migrated(settings: dict) -> dict:
 def app_key(phone_id: str, app: str) -> str:
     """A phone's app, as Handset's settings name it (phone_layout_apps)."""
     return f"{phone_id}/{app}"
+
+
+def keep_on_double_click(handle: Gtk.WindowHandle):
+    """A double-click on a window handle (the strip above the phone, the status page) leaves the
+    window as it is: GTK's own would maximise it, and a phone filling the screen is only a phone
+    in the middle of it, no longer resized by its edges. Held, the handle still moves the window,
+    and its buttons take double-clicks as ever."""
+    gesture = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY, propagation_phase=Gtk.PropagationPhase.CAPTURE)
+
+    def pressed(gesture: Gtk.GestureClick, presses: int, x: float, y: float):
+        if presses < 2:
+            return
+        picked = handle.pick(x, y, Gtk.PickFlags.DEFAULT)
+        while picked is not None and picked is not handle:
+            if isinstance(picked, Gtk.Button):
+                return
+            picked = picked.get_parent()
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # (before the handle's own sees it)
+
+    gesture.connect("pressed", pressed)
+    handle.add_controller(gesture)
+    return gesture
 
 
 def window_size(shape: bodies.Body, rotation: int, monitor: tuple[int, int],
@@ -527,6 +551,7 @@ class Window(Adw.ApplicationWindow):
         self.status.set_child(choices)
         # No title bar: the status page can still be held to move the window.
         status = Gtk.WindowHandle(child=self.status)
+        keep_on_double_click(status)
 
         self.stack = Gtk.Stack(vexpand=True, transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.stack.add_css_class("handset-screen-area")
@@ -536,6 +561,9 @@ class Window(Adw.ApplicationWindow):
         # its corners resizing the window, the rim right-clicked for more.
         self.body = PhoneBody(self.stack)
         self.body.set_vexpand(True)
+        # Its room, however the desktop changed it (GTK's size notices miss a tiled window's): an
+        # app's flexible display made to fill it.
+        self.body.on_room = lambda _width, _height: self._room_changed(remember=True)
         self.ring = Ring(self.body)
         self.bezel = self.body  # (not a window handle: drags and double taps are the phone's)
         menu_click = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
@@ -589,6 +617,7 @@ class Window(Adw.ApplicationWindow):
         self.pointer_inside = False
         # The strip it's in is held to move the window too, and right-clicked for the phone's menu.
         self.above = Gtk.WindowHandle(child=self.controls, height_request=CONTROLS)
+        keep_on_double_click(self.above)
         above_menu = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
         above_menu.connect("pressed", lambda gesture, _n, x, y: (gesture.set_state(Gtk.EventSequenceState.CLAIMED),
                                                                  self._menu_at(self.above, x, y)))
@@ -1349,6 +1378,8 @@ class Window(Adw.ApplicationWindow):
                 # This layout's own size: the last one an app was given in it, else (in desktop
                 # layout) its screen pixel for pixel.
                 saved = self.settings.get("sizes", {}).get(self.size_key(None))
+                if desktop and isinstance(saved, int) and saved < SMALLEST_DESKTOP:
+                    saved = None  # (a picture shrunk in a narrow window before its display followed it)
                 longer = (saved if isinstance(saved, int) and saved > 0 else
                           max(desktop[:2]) / self._monitor_scale() if desktop else None)
                 shape, rotation = self._shape()
@@ -1837,11 +1868,17 @@ class Window(Adw.ApplicationWindow):
         size it's given, and the app lays itself out again in it."""
         return bool(getattr(self.device, "flex", False)) and self.own_screen()
 
-    def _room_changed(self):
+    def _room_changed(self, remember: bool = False):
+        """The room changed: a flexible display made to fill it, and (`remember`, for a change GTK
+        doesn't tell of) its size remembered."""
         if self._flexible():
             if self.flex_timer:
                 GLib.source_remove(self.flex_timer)
             self.flex_timer = GLib.timeout_add(FLEX_MS, self._fill_room)
+            if remember:
+                if self.size_timer:
+                    GLib.source_remove(self.size_timer)
+                self.size_timer = GLib.timeout_add(600, self._remember_size)
 
     def _fill_room(self):
         """The app's display made the size of the room its screen has, in the monitor's pixels."""
@@ -1860,7 +1897,9 @@ class Window(Adw.ApplicationWindow):
         maximized = self.is_maximized()
         key = self.size_key(self.phone.id)
         if not (maximized or self.is_fullscreen()):
-            longer = self._screen_longer()
+            # A flexible display's own longer side: the room it's given (its picture may not have
+            # caught up yet).
+            longer = self._room_longer() if self._flexible() else self._screen_longer()
             if longer:
                 self.settings["sizes"][key] = round(longer)
             if not self._flexible():
@@ -1868,6 +1907,11 @@ class Window(Adw.ApplicationWindow):
         self.settings["maximized"][key] = maximized
         save_settings(self.settings)
         return GLib.SOURCE_REMOVE
+
+    def _room_longer(self) -> float | None:
+        """The longer side of the room the screen has inside the phone's rim."""
+        longer = max(self.body.get_width(), self.body.get_height()) - 2 * bodies.RIM
+        return longer if longer > 1 else None
 
     def _screen_longer(self) -> float | None:
         """The screen's longer side as the window draws it now."""

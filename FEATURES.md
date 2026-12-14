@@ -150,8 +150,9 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
   itself never moves the window: drags and double taps on it are the phone's.
 - **Full screen:** F11 or the pill's Full screen button. The phone sits on black, as large as the
   screen allows, with no rim, and its pill floats over the top of the screen while the pointer is
-  near it (it fades a moment after the pointer leaves). A maximized window (a double-click round
-  the pill) is on black too.
+  near it (it fades a moment after the pointer leaves). A maximized window is on black too. A
+  double-click round the pill leaves the window as it is: maximized, the phone would only sit in
+  the middle of the screen, out of reach of its corners.
 - **Resizing** from any of the phone's four corners (or the window's edges) keeps the phone's
   shape; let go and the window comes back round the phone. The phone keeps to the window's top
   left meanwhile, so it doesn't jump when the window does.
@@ -326,13 +327,19 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
     app's context menu opens. Esc or the mouse's back button goes back instead. The left button
     still acts as a finger, as scrcpy's server sends a first-button-only press.
   - **Resizes with its window:** the display is flexible (scrcpy's `flex_display`). Once the
-    window settles at a new size (250 ms), or goes maximized or full screen, the display is
+    window settles at a new size (250 ms), however it came to it (its edges, maximized, full screen,
+    or the desktop tiling it), the display is
     resized to fill it, one display pixel to each monitor pixel, and the app lays itself out
     again as in a resized desktop window. The window keeps the size it was given. The display is
     never under 320 pixels either way, and sizes go in multiples of 8.
 - **Closing the window closes the app.**
 - **When the phone is locked,** the app's display sleeps with it. The window wakes the phone and
   asks the user to unlock it.
+- **Its use is the phone's use:** the app's display is in a display group of its own, whose touches
+  Android counts for that group alone, so the phone's own screen-off time ran out under someone
+  working the app, and the phone slept and locked. While the window is used, the phone hears of it
+  on its own display (a key no app acts on, keycode 0, at most every 10 s), so it sleeps only its
+  own screen-off time after the last touch anywhere.
 - **Apps opened by other apps** get windows of their own:
   - A link that opens a video app, or an attachment that opens a file viewer, comes up in its own
     window, showing the exact content opened, not the app's start screen.
