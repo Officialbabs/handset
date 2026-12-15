@@ -4,7 +4,7 @@ import unittest
 
 from handset.service import Phone
 from handset import body as bodies
-from handset.window import CONTROLS, SIZES_SINCE, choose, migrated, window_size
+from handset.window import CONTROLS, FULL_MARGIN, SIZES_SINCE, choose, full_room, migrated, window_size
 from tests.fakeservice import phone
 
 
@@ -98,6 +98,44 @@ class SizeTest(unittest.TestCase):
 
     def test_a_big_monitor(self):
         self.assertLessEqual(window_size(self.PIXEL, 0, (3840, 2160))[1], 1944)
+
+
+class AppWindowSizeTest(unittest.TestCase):
+    """An app's window opens as tall as the desktop lets a window be (Ada's strip makes it that
+    tall and keeps the width it opens with), as wide as its screen's shape makes that."""
+
+    LAPTOP = (1366, 768)
+    APP = bodies.Body((1080, 2400), 0.0, rimless=True)  # an Android app's own screen
+
+    def test_full_height(self):
+        w, h = window_size(self.APP, 0, self.LAPTOP, full=True)
+        self.assertEqual(h, 768 - 2 * FULL_MARGIN)
+        self.assertEqual(w, 316)  # 704 × 1080 / 2400, to the pixel below
+
+    def test_its_screen_fills_the_window(self):
+        """The strip's height: the screen fills the window, edge to edge, no strip of window left."""
+        w, h = window_size(self.APP, 0, self.LAPTOP, full=True)
+        shape = bodies.layout(self.APP, 0, w, h - CONTROLS)
+        self.assertEqual(shape.screen, (0.0, 0.0, float(w), float(h - CONTROLS)))
+
+    def test_a_remembered_size_is_not_used(self):
+        self.assertEqual(window_size(self.APP, 0, self.LAPTOP, 500, full=True),
+                         window_size(self.APP, 0, self.LAPTOP, full=True))
+
+    def test_turned_it_fills_the_width(self):
+        w, h = window_size(self.APP, 90, self.LAPTOP, full=True)
+        self.assertEqual(w, 1366 - 2 * FULL_MARGIN)
+        self.assertLessEqual(h - CONTROLS, full_room(self.LAPTOP)[1])
+
+    def test_desktop_layout(self):
+        wide = bodies.Body((1120, 704), 0.0, rimless=True)
+        self.assertEqual(window_size(wide, 0, self.LAPTOP, full=True), (1120, 768 - 2 * FULL_MARGIN))
+
+    def test_an_iphone_in_its_rim(self):
+        iphone = bodies.fallback("ios", (1170, 2532))
+        w, h = window_size(iphone, 0, self.LAPTOP, full=True)
+        self.assertEqual(h, 768 - 2 * FULL_MARGIN)
+        self.assertLess(w, h)
 
 
 if __name__ == "__main__":

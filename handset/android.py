@@ -1405,22 +1405,24 @@ def display_size(natural: tuple[int, int]) -> tuple[int, int]:
 # An app's own screen in desktop layout: wide, at the desktop's own scale (Android's baseline,
 # 160 dpi, is one of its dp to a logical pixel here), and at least LARGE_DP across its shorter
 # side, where apps take their large-screen layouts (tablet and desktop, Android's "expanded"
-# width from 840 dp), and Chrome its desktop sites where it does. Fixed once made: scrcpy 3.3's
-# displays don't resize, so a window made smaller or larger scales it.
+# width from 840 dp), and Chrome its desktop sites where it does. An app's window, as tall as the
+# desktop lets it be, has it that shape and as large as fits; Desktop view, at most this size.
 DESKTOP_SCREEN = (1024, 640)  # dp, 16:10
 LARGE_DP = 600
 
 
-def desktop_display(monitor: tuple[int, int], scale: float = 1.0, share: float = 0.9,
-                    room: int = 0) -> tuple[int, int, int]:
-    """(width, height, dpi) of an app's screen in desktop layout: DESKTOP_SCREEN where `share` of
-    the monitor (its logical size, less `room` under it for the window's controls) holds it,
-    else as much of it as fits, the same shape; in the monitor's pixels (`scale` of them to a
-    logical one), in whole blocks of 8; its density so that each dp is a logical pixel, or a
-    little less where that leaves it under LARGE_DP."""
+def desktop_display(room: tuple[float, float], scale: float = 1.0, grow: bool = False) -> tuple[int, int, int]:
+    """(width, height, dpi) of an app's screen in desktop layout: DESKTOP_SCREEN where `room` (the
+    window's, under its bar, in logical pixels) holds it, else as much of it as fits, the same
+    shape (`grow`: as much as fits either way, an app's window as tall as the desktop lets it
+    be); in the monitor's pixels (`scale` of them to a logical one), in whole blocks of 8; its
+    density so that each dp is a logical pixel, or a little less where that leaves it under
+    LARGE_DP."""
     scale = max(1.0, scale)
     width, height = DESKTOP_SCREEN
-    fits = min(1.0, monitor[0] * share / width, max(1, monitor[1] * share - room) / height)
+    fits = min(max(1, room[0]) / width, max(1, room[1]) / height)
+    if not grow:
+        fits = min(1.0, fits)
     pixels_w = max(8, int(width * fits * scale) // 8 * 8)
     pixels_h = max(8, int(height * fits * scale) // 8 * 8)
     dpi = round(160 * scale)

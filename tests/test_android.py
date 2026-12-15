@@ -502,19 +502,30 @@ class AppMessagesTest(unittest.TestCase):
 
     def test_its_screen_in_desktop_layout(self):
         """Wide, a dp to each logical pixel, and large-screen wide (600 dp or more) everywhere."""
-        # A laptop's 1366×768: the whole of it, at Android's baseline density.
-        self.assertEqual(android.desktop_display((1366, 768), 1.0, 0.9, 40), (1024, 640, 160))
+        # A laptop's 1366×768 (nine tenths of it, less a bar): the whole of it, at Android's
+        # baseline density.
+        self.assertEqual(android.desktop_display((1229, 651), 1.0), (1024, 640, 160))
         # A HiDPI monitor (2560×1440 at 2): its pixels, twice the density, the same dp.
-        width, height, dpi = android.desktop_display((1280, 720), 2.0, 0.9, 40)
+        width, height, dpi = android.desktop_display((1152, 608), 2.0)
         self.assertEqual(dpi, 320)
         self.assertEqual((width % 8, height % 8), (0, 0))
         self.assertGreaterEqual(min(width, height) * 160 / dpi, android.LARGE_DP)
         # A small one: smaller, the same shape, and the density lowered to keep 600 dp.
-        width, height, dpi = android.desktop_display((1024, 600), 1.0, 0.9, 40)
+        width, height, dpi = android.desktop_display((921, 500), 1.0)
         self.assertLess(width, 1024)
         self.assertAlmostEqual(width / height, 1.6, places=1)
         self.assertLess(dpi, 160)
         self.assertGreaterEqual(min(width, height) * 160 / dpi, android.LARGE_DP)
+
+
+    def test_its_screen_as_tall_as_its_window(self):
+        """An app's window as tall as the desktop lets it be: its screen fills that height, wide."""
+        width, height, dpi = android.desktop_display((1346, 704), 1.0, grow=True)
+        self.assertEqual((width, height, dpi), (1120, 704, 160))
+        # Where the room is the wider shape, its width is the one that's filled.
+        width, height, _dpi = android.desktop_display((900, 704), 1.0, grow=True)
+        self.assertEqual(width, 896)
+        self.assertAlmostEqual(width / height, 1.6, places=1)
 
 
 class AppScreenTest(FakeAdb):

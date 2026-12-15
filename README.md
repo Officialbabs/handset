@@ -210,10 +210,9 @@ phone.
 - **More than one phone:** each phone has a window of its own. Ctrl+Shift+N (or New window on
   Handset's icon) opens one for a phone no window shows yet, and Ctrl+P switches a window between
   phones, as does picking one on the page shown while one isn't connected.
-  `handset --phone "‹phone name›"` opens a particular phone's window. Each window reopens at the
-  size you gave it last time; app windows share one size, the last one you gave any of them (at
-  first, nine tenths of the screen's height). Android apps in desktop layout share a wide size of
-  their own.
+  `handset --phone "‹phone name›"` opens a particular phone's window. Each phone's window reopens
+  at the size you gave it last time. App windows always open as tall as the desktop lets a window
+  be, and as wide as the app's screen is at that height, so its picture fills the window.
 
 ## The phone's apps on the desktop
 

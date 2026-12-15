@@ -165,9 +165,11 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
   Show the whole phone among its tools. An Android app's own screen sits flat under the bar, edge
   to edge, its corners the window's. Where the app resizes with its window (desktop layout, or
   Desktop view), the bar has Maximize too, and maximized it fills the screen.
-- **Remembered sizes:** each phone's window reopens at its last size. App windows share one size:
-  the last size given to any of them, starting at 90% of the screen's height. Android apps in
-  desktop layout share a wide one, starting at their screen's own size.
+- **Window sizes:** each phone's window reopens at its last size. An app's window always opens
+  as tall as the desktop lets a window be (the screen less 10 pixels above and below, the height a
+  scrolling desktop gives its columns, which keep the width a window opens with), and as wide as
+  the app's screen is at that height, so the picture fills it edge to edge. Turned, it fills the
+  width instead. Its shape is worked out before its screen exists, as the window opens first.
 - **Phone view or Desktop view (Android):** a checked choice in the whole phone's menu, kept for
   each phone (`"desktop_view_phones"` in `settings.json`).
   - **Phone view:** the phone's own screen, as above.
@@ -318,8 +320,8 @@ Opened by launching Handset, with **Ctrl+,**, from the phone's menu, or with `ha
 
 - **A virtual display per app.** Each app runs on its own virtual display on the phone. The
   phone's own screen is left as it was, and an app already open on it moves to the new display.
-- **Desktop layout (default):** the display is 16:10, 1024 × 640 dp where the monitor holds it
-  (smaller where it doesn't), with one dp to each logical pixel of the monitor. Its shorter side is
+- **Desktop layout (default):** the display is 16:10, as large as the window holds at its full
+  height (1120 × 704 dp on a 1366 × 768 screen), with one dp to each logical pixel of the monitor. Its shorter side is
   always at least 600 dp, Android's large-screen width, so apps pick their tablet and desktop
   layouts. Apps locked to portrait may be letterboxed by Android.
   - **Per app:** **Desktop layout** in the app window's menu; unticked, that app opens on a

@@ -99,12 +99,15 @@ HOVER_MS = 16
 MOUSE_BACK, MOUSE_FORWARD = 8, 9
 # The most of the monitor the window takes either way, leaving room for the desktop's own bars.
 SCREEN_SHARE = 0.9
-# App windows share one size (and whether they're maximized): the one any was given last.
+# App windows share whether they were left maximized, as any was last (not their sizes: each opens
+# as tall as the desktop lets a window be, full_room).
 APPS_SIZE = "apps"
-# An Android app's window in desktop layout (android.desktop_display): wide, so a size of its own.
+# An Android app's window in desktop layout (android.desktop_display): a key of its own.
 APPS_DESKTOP_SIZE = "apps-desktop"
-# The least of a remembered desktop-layout window's longer side worth opening one at (pixels).
-SMALLEST_DESKTOP = 400
+# A window as tall as the desktop lets one be leaves this much of the monitor above and below it,
+# as Ada's strip does round every window on it (it makes each that tall, keeping the width the
+# window opened with).
+FULL_MARGIN = 10
 # A phone's window in Desktop view, its size kept as "<phone id>/desktop".
 DESKTOP_VIEW = "desktop"
 # Sizes kept from this on are the person's own (before, the default was smaller): settings.
@@ -229,16 +232,27 @@ def keep_on_double_click(handle: Gtk.WindowHandle):
     return gesture
 
 
+def full_room(monitor: tuple[int, int]) -> tuple[int, int]:
+    """The room under its bar of a window as tall as the desktop lets one be (and at most as wide):
+    the monitor, less FULL_MARGIN round it."""
+    return monitor[0] - 2 * FULL_MARGIN, monitor[1] - 2 * FULL_MARGIN - CONTROLS
+
+
 def window_size(shape: bodies.Body, rotation: int, monitor: tuple[int, int],
-                longer: float | None = None) -> tuple[int, int]:
+                longer: float | None = None, full: bool = False) -> tuple[int, int]:
     """The window's size: the phone (body.py), its screen's longer side `longer` (as large as fits
-    when not given), never more than SCREEN_SHARE of the monitor either way; and under it, the
-    room for its bar."""
-    scale = bodies.fit_scale(shape, rotation, (monitor[0] * SCREEN_SHARE, monitor[1] * SCREEN_SHARE - CONTROLS))
-    if longer:
+    when not given), never more than SCREEN_SHARE of the monitor either way; or (`full`, an app's
+    window) as large as full_room holds it, the window as tall as the desktop lets one be unless
+    the phone is turned; and under it, the room for its bar."""
+    if full:
+        scale = bodies.fit_scale(shape, rotation, full_room(monitor))
+    else:
+        scale = bodies.fit_scale(shape, rotation, (monitor[0] * SCREEN_SHARE, monitor[1] * SCREEN_SHARE - CONTROLS))
+    if longer and not full:
         scale = min(scale, longer / max(bodies.turned(shape, rotation)))
     width, height = bodies.outer_size(shape, rotation, scale)
-    return max(1, int(width)), max(1, int(height)) + CONTROLS
+    # (to the pixel below, but not for the hair fit_scale's halving leaves it short of a whole one)
+    return max(1, int(width + 1e-3)), max(1, int(height + 1e-3)) + CONTROLS
 
 
 def pad_speed(history: list[tuple[int, float, float]], now: int) -> tuple[float, float] | None:
@@ -414,8 +428,8 @@ class Window(Adw.ApplicationWindow):
             and hasattr(self.device, "package")
 
     def size_key(self, phone_id: str | None) -> str | None:
-        """What this window's size is remembered by: its phone; an app's window, the one size app
-        windows share (sized once, every app opens so), one for those in desktop layout."""
+        """What this window's size is remembered by: its phone; an app's window, what app windows
+        share (whether they're left maximized), one for those in desktop layout."""
         if self.phone_app:
             return APPS_DESKTOP_SIZE if self.desktop_layout else APPS_SIZE
         if self.desktop_view and phone_id:
@@ -1027,16 +1041,45 @@ class Window(Adw.ApplicationWindow):
         self.say(f"{app.name} is in the dock" if docked else "Pinned: it's in your apps, to put in the dock from there")
 
     def _take_size(self, phone_id: str | None):
-        """The size the person gave this phone's (or app's) window last time, as the monitor allows."""
+        """The size the person gave this phone's window last time, as the monitor allows. An app's
+        window opens as tall as the desktop lets a window be, as wide as its screen's shape makes
+        that: on a scrolling desktop, the width it opens with is the one its column keeps."""
         sizes, maximized = self.settings.get("sizes", {}), self.settings.get("maximized", {})
         key = self.size_key(phone_id)
-        saved = sizes.get(key) if key else None
-        if not isinstance(saved, int) or saved <= 0:
-            saved = None
-        shape, rotation = self._shape()
-        self.set_default_size(*window_size(shape, rotation, self._monitor(), saved))
+        if self.phone_app:
+            shape, rotation = self._app_shape()
+            self.set_default_size(*window_size(shape, rotation, self._monitor(), full=True))
+        else:
+            saved = sizes.get(key) if key else None
+            if not isinstance(saved, int) or saved <= 0:
+                saved = None
+            shape, rotation = self._shape()
+            self.set_default_size(*window_size(shape, rotation, self._monitor(), saved))
         if key and maximized.get(key):
             self.maximize()
+
+    def _app_shape(self) -> tuple[bodies.Body, int]:
+        """An app's window's shape: its screen's once it has one (_shape); before, the one it's
+        going to have, as the window opens before its screen is there: an Android app's own
+        screen (the phone's size, or desktop layout's), an iPhone's whole screen in its rim (its
+        apps open on the phone's own)."""
+        if self.device or (self.phone and self.phone.platform == "ios"):
+            return self._shape()
+        phone_id = self.phone_app.phone_id
+        if self.phone_app.platform == "ios":
+            shape, cutout = bodies.kept(phone_id) or bodies.fallback("ios", (1170, 2532)), True
+        else:
+            from . import android
+
+            if self.wants_desktop_layout():
+                screen = android.desktop_display(full_room(self._monitor()), self._monitor_scale(), grow=True)[:2]
+            else:
+                kept = bodies.kept(phone_id)
+                screen = android.display_size(tuple(kept.screen) if kept else (1080, 2400))
+            shape, cutout = bodies.Body(screen, 0.0, rimless=True), False
+        self.body.set_body(shape, 0, cutout)
+        self._fit_bar()
+        return shape, 0
 
     def _monitor(self) -> tuple[int, int]:
         """The size of the monitor the window is on (before it shows: the first one)."""
@@ -1340,7 +1383,7 @@ class Window(Adw.ApplicationWindow):
         self._screen_off_offered(True)
         if self.phone_app:
             self.desktop_layout = self.wants_desktop_layout()
-            desktop = (android.desktop_display(self._monitor(), self._monitor_scale(), SCREEN_SHARE, CONTROLS)
+            desktop = (android.desktop_display(full_room(self._monitor()), self._monitor_scale(), grow=True)
                        if self.desktop_layout else None)
             self.device = android.AppScreen(link, self.phone_app.app, self._frame, self._turned,
                                             self._touch_changed, self._video_ended, self._awake_changed,
@@ -1349,16 +1392,11 @@ class Window(Adw.ApplicationWindow):
             self.task = None  # opened again, it's the app's start
             self._turned()
             if desktop or self.relaid:
-                # This layout's own size: the last one an app was given in it, else (in desktop
-                # layout) its screen pixel for pixel.
-                saved = self.settings.get("sizes", {}).get(self.size_key(None))
-                if desktop and isinstance(saved, int) and saved < SMALLEST_DESKTOP:
-                    saved = None  # (a picture shrunk in a narrow window before its display followed it)
-                longer = (saved if isinstance(saved, int) and saved > 0 else
-                          max(desktop[:2]) / self._monitor_scale() if desktop else None)
+                # As tall as the desktop lets a window be, as wide as this layout's screen makes
+                # that (its display made that size, desktop_display).
                 shape, rotation = self._shape()
                 if not (self.is_maximized() or self.is_fullscreen()):
-                    self.set_default_size(*window_size(shape, rotation, self._monitor(), longer))
+                    self.set_default_size(*window_size(shape, rotation, self._monitor(), full=True))
             self.relaid = False
             self.device.start()
             self._show_at()
@@ -1368,7 +1406,9 @@ class Window(Adw.ApplicationWindow):
         self.desktop_view = self.wants_desktop_view(self.phone)
         self.apps_offered = False
         if self.desktop_view:
-            desktop = android.desktop_display(self._monitor(), self._monitor_scale(), SCREEN_SHARE, CONTROLS)
+            monitor = self._monitor()
+            desktop = android.desktop_display((monitor[0] * SCREEN_SHARE, monitor[1] * SCREEN_SHARE - CONTROLS),
+                                              self._monitor_scale())
             self.device = android.AppScreen(link, None, self._frame, self._turned, self._touch_changed,
                                             self._video_ended, self._awake_changed, fps=self._monitor_rate(),
                                             desktop=desktop)
@@ -1782,11 +1822,12 @@ class Window(Adw.ApplicationWindow):
             GLib.timeout_add(300, self._sync_shown_size)
             return
         # The window takes the phone's shape and turns with it, keeping the size the person gave
-        # it as far as the monitor allows, unless they made it fill the screen.
-        longer = self._screen_longer()
+        # it as far as the monitor allows (an app's: as tall as the desktop lets it be), unless
+        # they made it fill the screen.
+        longer = None if self.phone_app else self._screen_longer()
         shape, rotation = self._shape()
         if not (self.is_maximized() or self.is_fullscreen()):
-            self.set_default_size(*window_size(shape, rotation, self._monitor(), longer))
+            self.set_default_size(*window_size(shape, rotation, self._monitor(), longer, full=bool(self.phone_app)))
         GLib.timeout_add(300, self._sync_shown_size)  # once the window has turned
 
     def _touch_changed(self, live: bool):
