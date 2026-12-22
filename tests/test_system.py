@@ -1,0 +1,108 @@
+"""What differs from system to system: each one gives the same names, Linux's are what they always
+were, and Handset's windows offer only what the system it's on has."""
+
+import importlib
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import handset  # noqa: F401
+from handset import system
+
+ALL = [importlib.import_module(f"handset.system.{name}") for name in ("linux", "mac", "windows")]
+HOME = os.path.expanduser("~")
+
+
+class EverySystemTest(unittest.TestCase):
+    def test_each_gives_every_name(self):
+        for module in ALL:
+            for name in system.__all__:
+                if name != "PARTS":
+                    self.assertTrue(hasattr(module, name), (module.__name__, name))
+            self.assertLessEqual(module.HAS, system.PARTS)
+            self.assertEqual(set(module.DECODERS), {"h264", "h265"})
+
+    def test_the_one_in_use_is_this_ones(self):
+        wanted = {"darwin": "macOS", "win32": "Windows"}.get(sys.platform, "Linux")
+        self.assertEqual(system.NAME, wanted)
+
+    def test_folders_can_be_chosen_everywhere(self):
+        for module in ALL:
+            with tempfile.TemporaryDirectory() as folder:
+                chosen = {f"XDG_{kind}": os.path.join(folder, kind)
+                          for kind in ("CONFIG_HOME", "DATA_HOME", "CACHE_HOME", "RUNTIME_DIR")}
+                with mock.patch.dict(os.environ, chosen):
+                    self.assertEqual([module.config_dir(), module.data_dir(), module.cache_dir(), module.runtime_dir()],
+                                     list(chosen.values()))
+
+    def test_a_lock_is_held_by_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "lock")
+            with open(path, "w") as first, open(path, "w") as second:
+                self.assertTrue(system.lock(first))
+                self.assertFalse(system.lock(second))
+
+
+class LinuxTest(unittest.TestCase):
+    def test_everything_as_it_was(self):
+        linux = ALL[0]
+        self.assertEqual(linux.HAS, system.PARTS)
+        without = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        with mock.patch.dict(os.environ, without, clear=True):
+            self.assertEqual(linux.config_dir(), os.path.expanduser("~/.config"))
+            self.assertEqual(linux.data_dir(), os.path.expanduser("~/.local/share"))
+            self.assertEqual(linux.cache_dir(), os.path.expanduser("~/.cache"))
+        self.assertEqual(linux.shortcut("<Control><Shift>s"), "<Control><Shift>s")
+        self.assertEqual(linux.said("Ctrl+Shift+S"), "Ctrl+Shift+S")
+        self.assertEqual(linux.missing("Install it."), "Install it.")
+        self.assertEqual(linux.DECODERS["h264"][0], "vah264dec")
+        self.assertFalse(linux.WHOLE_PICTURES or linux.CLIPBOARD_ANYTIME or linux.ADB_FROM_GOOGLE or linux.adb_places())
+
+
+class MacTest(unittest.TestCase):
+    mac = ALL[1]
+
+    def test_in_the_persons_library(self):
+        without = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        with mock.patch.dict(os.environ, without, clear=True):
+            self.assertEqual(self.mac.config_dir(), os.path.join(HOME, "Library", "Application Support", "Handset"))
+            self.assertEqual(self.mac.cache_dir(), os.path.join(HOME, "Library", "Caches", "Handset"))
+            self.assertTrue(self.mac.adb_places()[0].startswith(self.mac.data_dir()))
+
+    def test_command_for_control(self):
+        self.assertEqual(self.mac.shortcut("<Control><Shift>s"), "<Meta><Shift>s")
+        self.assertEqual(self.mac.shortcut("<Control>h"), "<Meta><Shift>h")  # ⌘H is the system's
+        self.assertEqual(self.mac.shortcut("Print"), "Print")
+        self.assertEqual(self.mac.said("Ctrl+Shift+S"), "⇧⌘S")
+
+
+class WindowsTest(unittest.TestCase):
+    windows = ALL[2]
+
+    def test_in_the_persons_local_app_data(self):
+        without = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        with mock.patch.dict(os.environ, {**without, "LOCALAPPDATA": "/local"}, clear=True):
+            self.assertEqual(self.windows.config_dir(), os.path.join("/local", "Handset", "settings"))
+            self.assertEqual(self.windows.data_dir(), os.path.join("/local", "Handset", "data"))
+            self.assertIn(os.path.join("/local", "Android", "Sdk", "platform-tools", "adb.exe"), self.windows.adb_places())
+
+    def test_tools_open_no_console(self):
+        started = []
+
+        class Popen:
+            def __init__(self, *args, **kwargs):
+                started.append(kwargs)
+
+        with mock.patch.object(subprocess, "Popen", Popen):
+            self.windows.prepare()
+            self.windows.prepare()  # once is enough
+            subprocess.Popen(["adb"])
+            subprocess.Popen(["adb"], creationflags=0x200)
+        self.assertEqual([k["creationflags"] for k in started], [0x08000000, 0x08000200])
+
+
+if __name__ == "__main__":
+    unittest.main()

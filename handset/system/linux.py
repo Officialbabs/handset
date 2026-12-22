@@ -1,0 +1,75 @@
+"""Linux: the freedesktop folders, systemd's runtime folder, everything Handset can do."""
+
+import os
+import socket
+
+NAME = "Linux"
+HAS = frozenset({"notifications", "background", "auto_pause", "launchers", "files_folder", "nearby", "iphone",
+                 "bluetooth", "webcam"})
+# The GPU's (VA-API: GStreamer has them wherever the graphics card's video driver is installed,
+# intel-media-va-driver for Intel's), then GStreamer's libav ones (from gstreamer1.0-libav), then
+# the rest.
+DECODERS = {"h264": ("vah264dec", "avdec_h264", "openh264dec"),
+            "h265": ("vah265dec", "avdec_h265", "libde265dec")}
+WHOLE_PICTURES = False
+CLIPBOARD_ANYTIME = False  # Wayland lets only the window in front (clipboard.wl_copy goes round it)
+ADB_FROM_GOOGLE = None
+
+
+def config_dir() -> str:
+    return os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+
+
+def data_dir() -> str:
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+
+def cache_dir() -> str:
+    return os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+
+
+def runtime_dir() -> str:
+    return os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/handset-{os.getuid()}"
+
+
+def adb_places() -> list[str]:
+    return []
+
+
+def lock(file) -> bool:
+    import fcntl
+
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def usbmuxd(timeout: float | None) -> socket.socket:
+    from ..finder import USBMUXD
+
+    sock = socket.socket(socket.AF_UNIX)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(USBMUXD)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def missing(words: str) -> str:
+    return words
+
+
+def shortcut(keys: str) -> str:
+    return keys
+
+
+def said(keys: str) -> str:
+    return keys
+
+
+def prepare():
+    pass

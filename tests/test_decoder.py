@@ -1,13 +1,17 @@
 """Handset tests for decoding: the picture's colours come out right, whichever layout the
 decoder gives (three planes from software, luma and interleaved chroma from GPUs)."""
 
+import os
+import struct
 import subprocess
 import threading
 import time
 import unittest
+from unittest import mock
 
-from handset.decoder import Decoder, hardware, kept_size  # first: it says which GTK
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from handset import decoder as decoding  # first: it says which GTK
+from handset.decoder import Decoder, hardware, kept_size  # noqa: E402
+from gi.repository import Gdk, GLib, Gst, Gtk  # noqa: E402
 
 # GPU frames reach GTK through its display: there's one only where GTK can start.
 DISPLAY = Gtk.init_check()
@@ -45,6 +49,25 @@ def decode(formats, gpu_frames=False):
     decoder.stop()
     encoder.kill()
     return shown[-1]
+
+
+def recorded(name):
+    """A phone's screen as scrcpy sends it: its headers in a packet of their own, then a picture
+    in each (a recording from ports/probe, which has the headers with the first)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ports", "probe", name)
+    with open(path, "rb") as file:
+        first = file.read(struct.unpack(">QI", file.read(12))[1])
+        yield from decoding.sps.parted(first)
+        while len(head := file.read(12)) == 12:
+            yield file.read(struct.unpack(">QI", head)[1])
+
+
+def until(done, seconds=15):
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        GLib.MainContext.default().iteration(False)
+        time.sleep(0.005)
+    return done()
 
 
 def pixel(texture, x, y):
@@ -144,6 +167,151 @@ class ColoursTest(unittest.TestCase):
 
     def test_hardware_is_a_yes_or_no(self):
         self.assertIn(hardware("h264"), (True, False))
+
+
+class SoftwareDrawnTest(unittest.TestCase):
+    """Where GTK draws without the graphics card, frames come ready for it to copy."""
+
+    def setUp(self):
+        self.addCleanup(setattr, decoding, "_software_drawn", False)
+
+    def drawn_by(self, name):
+        decoding.drawn_by(type(name, (), {})())
+        return decoding.software_drawn()
+
+    def test_only_cairo_draws_in_software(self):
+        self.assertTrue(self.drawn_by("CairoRenderer"))
+        for name in ("VulkanRenderer", "NglRenderer", "GLRenderer"):
+            self.assertFalse(self.drawn_by(name))
+
+    def test_frames_are_ready_in_the_screens_colours(self):
+        self.drawn_by("CairoRenderer")
+        texture = decode(("NV12", "I420"), gpu_frames=True)
+        self.assertEqual(texture.get_format(), Gdk.MemoryFormat.B8G8R8X8)
+        self.assertTrue(texture.get_color_state().equal(Gdk.ColorState.get_srgb()))
+        ColoursTest.check_bars(self, texture)
+
+    def test_made_exactly_the_size_shown(self):
+        self.drawn_by("CairoRenderer")
+        shown = []
+        decoder = Decoder("h264", lambda t: shown.append((t.get_width(), t.get_height())), gpu_frames=True)
+        decoder.show_at(271, 603)
+        decoder.start()
+        self.addCleanup(decoder.stop)
+        self.assertTrue(decoder.ready)
+        self.assertFalse(decoder.dmabuf)
+        packets = recorded("phone.scrcpy")
+
+        def came():
+            packet = next(packets, None)
+            if packet:
+                decoder.push(packet)
+            return (271, 603) in shown
+
+        self.assertTrue(until(came), shown[-3:])
+
+    def test_never_made_bigger_than_the_phones_own(self):
+        decoder = Decoder("h264", lambda t: None)
+        decoder.ready, decoder.native = True, (1080, 2400)
+        decoder.show_at(540, 1200)
+        self.assertEqual(decoder.scaled_size(), (540, 1200))
+        decoder.show_at(1200, 2667)
+        self.assertIsNone(decoder.scaled_size())
+
+    def test_formats_asked_for_stay_so(self):
+        # The webcam's frames go to a camera device, not to GTK.
+        self.drawn_by("CairoRenderer")
+        decoder = Decoder("h264", lambda t: None, formats=("I420",))
+        decoder.start()
+        self.addCleanup(decoder.stop)
+        self.assertFalse(decoder.ready)
+
+
+class WholePicturesTest(unittest.TestCase):
+    """The system says its decoders wait unless they're told each packet is a whole picture."""
+
+    def pushed(self, name, whole=True, system_wants=True):
+        got = []
+        with mock.patch.object(decoding.system, "WHOLE_PICTURES", system_wants):
+            decoder = Decoder("h264", lambda t: None)
+            decoder.whole = whole
+            decoder.source = mock.Mock(emit=lambda _signal, buffer: got.append(buffer.extract_dup(0, buffer.get_size())))
+            packets = list(recorded(name))[:4]
+            for packet in packets:
+                decoder.push(packet)
+        return packets, got
+
+    def test_the_headers_go_with_the_first_picture(self):
+        Gst.init(None)
+        packets, got = self.pushed("phone-high.scrcpy")
+        self.assertEqual(len(got), len(packets) - 1)
+        self.assertTrue(got[0].endswith(packets[1]))
+        kinds = [unit[0] & 31 for unit in decoding.sps.units(got[0])]
+        self.assertEqual(kinds[:2], [7, 8])
+        said = decoding.sps.read(decoding.sps.units(got[0])[0])
+        self.assertEqual(said["reorder"], 0)  # the phone's own header didn't say
+        self.assertEqual(got[1:], packets[2:])
+
+    def test_as_they_come_otherwise(self):
+        Gst.init(None)
+        for whole, wants in ((False, True), (True, False)):
+            packets, got = self.pushed("phone-high.scrcpy", whole, wants)
+            self.assertEqual(got, packets)
+
+    def test_the_picture_comes_out(self):
+        shown = []
+        with mock.patch.object(decoding.system, "WHOLE_PICTURES", True):
+            decoder = Decoder("h264", shown.append, gpu_frames=False)
+            decoder.whole = True
+            decoder.start()
+            self.addCleanup(decoder.stop)
+            for packet in list(recorded("phone-high.scrcpy"))[:40]:
+                decoder.push(packet)
+            self.assertTrue(until(lambda: shown))
+        self.assertEqual((shown[-1].get_width(), shown[-1].get_height()), (1080, 2400))
+
+
+class GivingUpTest(unittest.TestCase):
+    """A graphics card's decoder that's there but gives nothing makes way for the next."""
+
+    def setUp(self):
+        self.addCleanup(decoding._given_up.clear)
+
+    def test_the_next_decoder_takes_over(self):
+        # The first gets a stream it can't make a picture of, standing in for a decoder with no
+        # working graphics card behind it.
+        with mock.patch.dict(decoding.DECODERS, {"h264": ("avdec_h264", "openh264dec")}), \
+                mock.patch.object(decoding, "GIVES_UP", ("avdec_h264",)), \
+                mock.patch.object(decoding, "GIVE_UP_AFTER", 20):
+            shown, afresh = [], []
+            decoder = Decoder("h264", shown.append, gpu_frames=False, on_broken=lambda: afresh.append(True))
+            decoder.start()
+            self.addCleanup(decoder.stop)
+            self.assertEqual(decoder.name, "avdec_h264")
+            packets = list(recorded("phone.scrcpy"))
+            for packet in packets[2:30]:  # without their headers, no picture
+                decoder.push(packet)
+            self.assertTrue(until(lambda: afresh))  # the phone's asked to start its video again
+            self.assertEqual(decoder.name, "openh264dec")
+            self.assertEqual(shown, [])
+            for packet in packets[:30]:
+                decoder.push(packet)
+            self.assertTrue(until(lambda: shown))
+            self.assertEqual(decoding.decoder("h264"), "openh264dec")  # and for the next stream too
+
+    def test_the_last_one_is_never_left_out(self):
+        decoding._given_up.update(("vtdec_hw", "avdec_h264"))
+        with mock.patch.dict(decoding.DECODERS, {"h264": ("avdec_h264",)}):
+            self.assertEqual(decoding.decoder("h264"), "avdec_h264")
+
+    def test_one_that_worked_isnt_given_up_on(self):
+        decoder = Decoder("h264", lambda t: None)
+        decoder.name, decoder.decoded = "d3d11h264dec", 5
+        self.assertFalse(decoder._give_up())
+        decoder.decoded_before = 5
+        self.assertTrue(decoder._give_up())
+        decoder.name = "vah264dec"  # these have a way round of their own
+        self.assertFalse(decoder._give_up())
 
 
 if __name__ == "__main__":

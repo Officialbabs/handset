@@ -10,16 +10,23 @@ import time
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from handset import sps  # noqa: E402
 from tests import fakeadb  # noqa: E402
 
 live = fakeadb.scrcpy
+CONFIG = 1 << 62  # the flag on a packet that's the stream's headers alone
 
 
 def packets(path):
     with open(path, "rb") as file:
         while len(head := file.read(12)) == 12:
             flags, size = struct.unpack(">QI", head)
-            yield flags, file.read(size)
+            data = file.read(size)
+            headers, picture = sps.parted(data)
+            if headers and picture and len(headers) > 16:  # as a phone's encoder gives them: apart
+                yield CONFIG, headers
+                data = picture
+            yield flags, data
 
 
 def scrcpy(command):
@@ -49,6 +56,8 @@ def scrcpy(command):
         while True:
             for flags, data in recorded:
                 video.sendall(struct.pack(">QI", flags, len(data)) + data)
+                if flags == CONFIG:
+                    continue
                 due += 1 / 60
                 time.sleep(max(0, due - time.monotonic()))
     except OSError:

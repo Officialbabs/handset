@@ -6,6 +6,11 @@ where they are, in the GPU's memory (DMABuf), never copied: a phone's whole scre
 a second then costs the CPU next to nothing. Otherwise (or if that path fails here) frames come
 through ordinary memory.
 
+Where GTK itself draws without the graphics card (software_drawn(): on Windows, say, or in a virtual
+machine), turning each frame into colour and halving it would fall to it, on one core, at a few
+frames a second. There GStreamer makes each frame ready instead, the size it shows and in the
+screen's colours, several cores at once, and GTK only copies it.
+
 Everything handed back runs on GLib's main loop."""
 
 from __future__ import annotations
@@ -22,16 +27,20 @@ gi.require_version("GstAllocators", "1.0")
 gi.require_version("GstVideo", "1.0")
 from gi.repository import Gdk, GLib, Gst, GstAllocators, GstVideo  # noqa: E402
 
+from . import sps, system  # noqa: E402
 from .log import debug  # noqa: E402
 
-# Decoders, best first: the GPU's (VA-API: GStreamer has them wherever the graphics card's video
-# driver is installed, intel-media-va-driver for Intel's), then GStreamer's libav ones (from
-# gstreamer1.0-libav), then the rest.
-DECODERS = {"h264": ("vah264dec", "avdec_h264", "openh264dec"),
-            "h265": ("vah265dec", "avdec_h265", "libde265dec")}
+DECODERS = system.DECODERS  # best first: the GPU's, then software's
 # The frames' layouts GTK takes as they are from ordinary memory: three planes (I420, from
 # software decoders), or luma and interleaved chroma (NV12, from GPUs).
 FORMATS = {"I420": Gdk.MemoryFormat.G8_B8_R8_420, "NV12": Gdk.MemoryFormat.G8_B8R8_420}
+READY = "BGRx"  # the screen's own colours, for frames GTK only copies
+FORMATS[READY] = Gdk.MemoryFormat.B8G8R8X8
+# A graphics card's decoder that's there but doesn't work here (these names'; VA-API's has its own
+# way round, through ordinary memory) is given up on when it takes this many packets, or ends,
+# without one picture: the next one's tried.
+GIVES_UP = ("vtdec", "d3d")
+GIVE_UP_AFTER = 120
 # Debugging: each stream's first bytes kept in this folder (decoder.Decoder._dump).
 DUMP = os.environ.get("HANDSET_DUMP")
 DUMP_BYTES = 40 * 1024 * 1024
@@ -40,17 +49,30 @@ DUMP_BYTES = 40 * 1024 * 1024
 DRM_PLANES = {"NV12": 2, "P010": 2, "YU12": 3}
 
 
+_software_drawn = False
+_given_up: set[str] = set()  # decoders that gave no picture here
+
+
+def drawn_by(renderer):
+    """A window's renderer, once it has one (on the main loop): the next streams are made for it."""
+    global _software_drawn
+    _software_drawn = type(renderer).__name__ == "CairoRenderer"
+
+
+def software_drawn() -> bool:
+    """Whether GTK draws here without the graphics card."""
+    return _software_drawn
+
+
 def decoder(codec: str) -> str | None:
     Gst.init(None)
-    for name in DECODERS[codec]:
-        if Gst.ElementFactory.find(name):
-            return name
-    return None
+    there = [name for name in DECODERS[codec] if Gst.ElementFactory.find(name)]
+    return next((name for name in there if name not in _given_up), there[-1] if there else None)
 
 
 def hardware(codec: str) -> bool:
     """Whether the GPU decodes this codec here: full-size video then costs little."""
-    return (decoder(codec) or "").startswith("va")
+    return (decoder(codec) or "").startswith(("va", "vtdec_hw", "d3d"))
 
 
 def color_state(colorimetry: GstVideo.VideoColorimetry, size: tuple[int, int]) -> Gdk.ColorState:
@@ -111,7 +133,11 @@ class Decoder:
     the phone's own frames, that's the closest, as sharp; one shrink to the window's size, or
     the window shrinking full-size frames itself, comes out softer. It keeps the colour's detail
     too: frames carry colour at half their size each way. A window more than half the phone's
-    screen gets the frames as they are."""
+    screen gets the frames as they are. Made ready for software drawing (above), they're exactly
+    that size, and shrunk with a filter that keeps text as sharp.
+
+    `whole` (set before start()) says each push is one whole picture, or the stream's header, as
+    scrcpy sends them: the decoder needn't wait for the next to know."""
 
     dumps = 0  # streams kept so far (HANDSET_DUMP)
 
@@ -121,7 +147,13 @@ class Decoder:
                  formats: tuple[str, ...] = ("NV12", "I420"), gpu_frames: bool = True):
         self.codec = codec
         self.formats = formats
+        self.own_formats = formats != ("NV12", "I420")
         self.gpu_frames = gpu_frames
+        self.whole = False
+        self.headers = b""  # the stream's own, waiting for the picture they go with
+        self.ready = False  # frames made ready for GTK to copy
+        self.name: str | None = None  # the decoder at work
+        self.unanswered = 0  # packets it took since it last gave a picture
         self.crop = crop
         self.cropped: tuple[int, int] | None = None
         self.exact: tuple[tuple[int, int], tuple[int, int]] | None = None  # (made, its screen part)
@@ -140,6 +172,7 @@ class Decoder:
         self.color = None
         self.frames = 0
         self.decoded = 0
+        self.decoded_before = 0  # by the decoders before this one
         self.stopped = False
         self.dumped = None
 
@@ -148,9 +181,17 @@ class Decoder:
         name = decoder(self.codec)
         if not name:
             return False
+        self.name, self.unanswered, self.decoded_before = name, 0, self.decoded
         display = Gdk.Display.get_default()
-        self.dmabuf = self.gpu_frames and name.startswith("va") and display is not None
-        if self.dmabuf:
+        self.ready = software_drawn() and not self.own_formats
+        self.dmabuf = self.gpu_frames and name.startswith("va") and display is not None and not self.ready
+        if self.ready:
+            # At most one picture waits, the newest: what can't be made in time is left out, never
+            # shown late.
+            scaler = ("queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
+                      f"videoconvertscale name=scaler method=catrom n-threads={min(4, os.cpu_count() or 1)}")
+            self.base_caps = f"video/x-raw,format=(string){READY}"
+        elif self.dmabuf:
             # The GPU's own scaling, not its "hq" one: measured against an ideal (Lanczos)
             # shrink of the phone's frames, "hq" comes out softer and shifted.
             scaler = "vapostproc name=scaler"
@@ -161,9 +202,10 @@ class Decoder:
             scaler = "videoconvert ! videoscale name=scaler method=bilinear"
             self.base_caps = f"video/x-raw,format=(string){{{','.join(self.formats)}}}"
         debug("decoding", self.codec, "with", name, "into the GPU's memory" if self.dmabuf else "")
+        whole = ",alignment=au" if self._whole() else ""
         self.pipeline = Gst.parse_launch(
             f"appsrc name=source is-live=true do-timestamp=true format=time "
-            f"caps=video/x-{self.codec},stream-format=byte-stream ! {self.codec}parse ! {name} ! {scaler} ! "
+            f"caps=video/x-{self.codec},stream-format=byte-stream{whole} ! {self.codec}parse ! {name} ! {scaler} ! "
             f'capsfilter name=size caps="{self._size_caps()}" ! '
             "appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false")
         self.pipeline.get_by_name("scaler").get_static_pad("sink").add_probe(
@@ -184,15 +226,20 @@ class Decoder:
             self.shown_at = (width, height)
             self._resize()
 
+    def _whole(self) -> bool:
+        return self.whole and system.WHOLE_PICTURES
+
     def scaled_size(self) -> tuple[int, int] | None:
         """The size the frames are made (None: as decoded): so their screen's part is exactly
-        twice the pixels the window shows, for the window to halve; as they are when they aren't
-        that big (a window more than half the phone's screen)."""
+        twice the pixels the window shows, for the window to halve (made ready, exactly those
+        pixels); as they are when they aren't that big (a window more than half the phone's
+        screen, or bigger than it): enlarging them here costs more than it saves."""
         self.exact = None
         if not self.shown_at or not self.native:
             return None
         (fw, fh), (cw, ch) = self.native, self.native_crop or self.native
-        tw, th = 2 * self.shown_at[0], 2 * self.shown_at[1]
+        times = 1 if self.ready else 2
+        tw, th = times * self.shown_at[0], times * self.shown_at[1]
         if tw > cw or th > ch:
             return None
         made = (even_up(fw * tw / cw), even_up(fh * th / ch)) if self.native_crop else (tw, th)
@@ -229,7 +276,15 @@ class Decoder:
     def push(self, data: bytes):
         source = self.source
         if source:
+            if self._whole() and self.codec == "h264":
+                if sps.only_headers(data):  # they go with the first picture: they aren't one themselves
+                    self.headers = sps.in_order(data)
+                    return
+                data, self.headers = self.headers + sps.in_order(data), b""
             source.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+            self.unanswered += 1
+            if self.unanswered == GIVE_UP_AFTER:
+                GLib.idle_add(self._no_pictures, self.pipeline)
         if DUMP:
             self._dump(data)
 
@@ -270,6 +325,26 @@ class Decoder:
         if self.dmabuf:
             debug("the GPU's frames didn't work here: through ordinary memory instead")
             self.gpu_frames = False
+        else:
+            self._give_up()
+        self._start_again()
+
+    def _no_pictures(self, pipeline):
+        """A decoder that takes the stream and shows nothing for it."""
+        if pipeline is self.pipeline and not self.stopped and self._give_up():
+            self._start_again()
+        return GLib.SOURCE_REMOVE
+
+    def _give_up(self) -> bool:
+        """The decoder at work given up on, if it's one that may be and it never gave a picture."""
+        if self.decoded != self.decoded_before or not (self.name or "").startswith(GIVES_UP):
+            return False
+        debug(self.name, "gives no pictures here")
+        _given_up.add(self.name)
+        return True
+
+    def _start_again(self):
+        self._drop()
         self.caps = None
         if self.start() and self.on_broken:
             self.on_broken()
@@ -279,6 +354,7 @@ class Decoder:
         if sample is None:
             return Gst.FlowReturn.OK
         self.decoded += 1
+        self.unanswered = 0
         caps = sample.get_caps()
         if self.caps is None or not caps.is_equal(self.caps):  # a new wrapper every frame
             self.caps = caps
@@ -319,7 +395,7 @@ class Decoder:
             self.memory_format = FORMATS[GstVideo.VideoFormat.to_string(self.info.finfo.format)]
             what = GstVideo.VideoFormat.to_string(self.info.finfo.format)
         native = self.native or (self.width, self.height)
-        self.color = color_state(colorimetry, native)
+        self.color = Gdk.ColorState.get_srgb() if self.ready else color_state(colorimetry, native)
         if self.exact and self.exact[0] == (self.width, self.height):
             # Made for the window: its screen's part exactly the pixels the window shows.
             self.cropped = self.exact[1] if self.native_crop else None
@@ -386,8 +462,5 @@ class Decoder:
 
     def _restart_through_memory(self):
         if not self.stopped:
-            self._drop()
-            self.caps = None
-            if self.start() and self.on_broken:
-                self.on_broken()
+            self._start_again()
         return GLib.SOURCE_REMOVE
