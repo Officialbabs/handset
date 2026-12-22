@@ -41,6 +41,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib  # noqa: E402
 
 from . import APP_ID, system  # noqa: E402
+from .log import debug  # noqa: E402
 
 
 def on_file() -> str:
@@ -87,13 +88,22 @@ class App(Adw.Application):
         for watch in self.task_watches.values():
             watch.stop()
 
-    def _settle(self, _window):
+    def _settle(self, window):
         """A window's just opened: it's placed as soon as it shows, which its first drawing decides."""
         left = [40]
 
         def look():
             left[0] -= 1
-            return left[0] > 0 and not system.settle()
+            surface = window.get_surface()
+            if not surface:
+                return GLib.SOURCE_REMOVE
+            x, y = window.get_surface_transform()  # the shadow round it
+            shadow = tuple(round(max(0, side) * surface.get_scale()) for side in (
+                x, y, surface.get_width() - x - window.get_width(), surface.get_height() - y - window.get_height()))
+            if not system.settle(shadow):
+                return left[0] > 0
+            debug("placed a window; its shadow:", *shadow)
+            return GLib.SOURCE_REMOVE
 
         GLib.timeout_add(100, look)
 

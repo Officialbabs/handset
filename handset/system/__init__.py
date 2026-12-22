@@ -16,8 +16,7 @@ which system it's on.
   adb_places()      where adb may be besides the PATH
   SANS              the system's own font, as CSS names it
   desk(w, h)        the part of a monitor of that size windows can have
-  settle()          new windows moved to where all of them shows, where the system doesn't see to it
-  prompt(sock)      what comes on a connection acknowledged at once, where that isn't so already
+  settle(shadow)    new windows moved to where all of them shows, where the system doesn't see to it
   file_name(name)   a name from a phone as a file here can have it
   lock(file)        an open file locked for this process alone; False when another has it
   usbmuxd(timeout)  a socket to the system's iPhone service, connected (OSError when it isn't there)
@@ -41,16 +40,16 @@ PARTS = frozenset({"notifications", "background", "auto_pause", "launchers", "fi
 if sys.platform == "darwin":
     from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, SANS, WHOLE_PICTURES,
                       WINDOW_BUTTONS_FIRST, adb_places, cache_dir, config_dir, data_dir, desk, file_name, lock,
-                      missing, prepare, prompt, runtime_dir, said, settle, shortcut, usbmuxd)
+                      missing, prepare, runtime_dir, said, settle, shortcut, usbmuxd)
 elif sys.platform == "win32":
     from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, SANS, WHOLE_PICTURES,
                           WINDOW_BUTTONS_FIRST, adb_places, cache_dir, config_dir, data_dir, desk, file_name, lock,
-                          missing, prepare, prompt, runtime_dir, said, settle, shortcut, usbmuxd)
+                          missing, prepare, runtime_dir, said, settle, shortcut, usbmuxd)
 else:
     from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, SANS, WHOLE_PICTURES,
                         WINDOW_BUTTONS_FIRST, adb_places, cache_dir, config_dir, data_dir, desk, file_name, lock,
-                        missing, prepare, prompt, runtime_dir, said, settle, shortcut, usbmuxd)
+                        missing, prepare, runtime_dir, said, settle, shortcut, usbmuxd)
 
 __all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "HAS", "NAME", "SANS", "WHOLE_PICTURES",
            "WINDOW_BUTTONS_FIRST", "adb_places", "cache_dir", "config_dir", "data_dir", "desk", "file_name", "lock",
-           "missing", "prepare", "prompt", "runtime_dir", "said", "settle", "shortcut", "usbmuxd", "PARTS"]
+           "missing", "prepare", "runtime_dir", "said", "settle", "shortcut", "usbmuxd", "PARTS"]

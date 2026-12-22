@@ -1,7 +1,8 @@
 """What an H.264 stream says of its pictures' order (its SPS, the header that comes first), and the
 same header saying outright that no picture is ever out of order. A phone's screen video never has
 one, but many phones' encoders don't say so, and some decoders (macOS's, Direct3D's) then hold back
-several pictures in case one is: a quarter of a second late (in_order())."""
+several pictures in case one is: a quarter of a second late (in_order()). Should a phone send one
+all the same (out_of_order()), its header has to go as it came, or those pictures are lost."""
 
 from __future__ import annotations
 
@@ -144,6 +145,21 @@ def saying(nal: bytes, in_order: bool) -> bytes:
 def units(data: bytes) -> list[bytes]:
     """The NAL units of an Annex B packet."""
     return [unit.rstrip(b"\0") for unit in data.replace(b"\0\0\0\1", b"\0\0\1").split(b"\0\0\1") if unit.rstrip(b"\0")]
+
+
+def out_of_order(data: bytes) -> bool:
+    """Whether a packet's picture is of the kind (B) that's sent after one it's shown before."""
+    at = data.find(b"\0\0\1")
+    while at >= 0:
+        if data[at + 3:at + 4] and data[at + 3] & 31 in (1, 5):
+            slice_head = Bits(unescaped(data[at + 4:at + 20]))
+            try:
+                slice_head.ue()  # where in the picture it starts
+                return slice_head.ue() % 5 == 1
+            except ValueError:
+                return False
+        at = data.find(b"\0\0\1", at + 3)
+    return False
 
 
 def only_headers(data: bytes) -> bool:

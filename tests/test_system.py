@@ -6,7 +6,6 @@ import builtins
 import glob
 import importlib
 import os
-import socket
 import subprocess
 import sys
 import tempfile
@@ -134,11 +133,6 @@ class WindowsTest(unittest.TestCase):
                 self.assertEqual(mac.opengl_by_chip(), chip, name)
         with mock.patch.object(mac.ctypes, "CDLL", side_effect=OSError):
             self.assertTrue(mac.opengl_by_chip())
-
-    def test_a_phones_pictures_are_acknowledged_at_once(self):
-        with socket.create_server(("127.0.0.1", 0)) as server, \
-                socket.create_connection(server.getsockname()) as sock:
-            self.assertEqual(system.prompt(sock), True if system.NAME == "Windows" else None)
 
     def test_tools_open_no_console(self):
         started = []

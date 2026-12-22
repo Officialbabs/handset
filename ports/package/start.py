@@ -7,6 +7,7 @@ import os
 import sys
 
 WINDOWS = sys.platform == "win32"
+MOST_WORDS = 1_000_000  # bytes of them kept
 if WINDOWS:
     # MSYS2's FFmpeg brings a library (ggml) that ends the program when it's loaded a second time,
     # which GStreamer's look through its plugins does in a packaged app. Loaded first, it stays.
@@ -30,11 +31,14 @@ def nowhere() -> bool:
 
 
 def keep_words():
-    """What Handset prints, errors above all, in handset.log in its cache folder: this run's."""
+    """What Handset prints, errors above all, in handset.log in its cache folder, after the last
+    runs' (one that finds Handset open already, and goes, leaves the open one's words there)."""
     folder = system.cache_dir()
+    path = os.path.join(folder, "handset.log")
     try:
         os.makedirs(folder, exist_ok=True)
-        file = open(os.path.join(folder, "handset.log"), "w", encoding="utf-8", errors="replace", buffering=1)
+        mode = "w" if os.path.exists(path) and os.path.getsize(path) > MOST_WORDS else "a"
+        file = open(path, mode, encoding="utf-8", errors="replace", buffering=1)
     except OSError:
         return
     sys.stdout = sys.stderr = file

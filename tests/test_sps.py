@@ -44,6 +44,15 @@ class OrderTest(unittest.TestCase):
         for data in (b"\0\0\0\1\x67", b"\0\0\0\1\x67\x64\0", b"\0\0\0\1\x67" + b"\0" * 20, b"", b"not video"):
             self.assertEqual(sps.in_order(data), data)
 
+    def test_which_pictures_come_out_of_order(self):
+        kinds = [sps.out_of_order(packet) for packet in packets("phone-reorders.scrcpy", 24)]
+        self.assertEqual(kinds.count(True), 11)
+        self.assertFalse(kinds[0])  # the first is whole in itself
+        for name in ("phone.scrcpy", "phone-high.scrcpy"):
+            self.assertFalse(any(sps.out_of_order(packet) for packet in packets(name, 120)), name)
+        for data in (b"", b"\0\0\1", b"\0\0\1\x41", b"\0\0\1\x41\0", b"not video"):
+            self.assertFalse(sps.out_of_order(data), data)
+
     def test_headers_alone(self):
         first, picture = packets("phone-high.scrcpy", 2)
         self.assertFalse(sps.only_headers(first))

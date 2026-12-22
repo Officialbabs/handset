@@ -33,7 +33,7 @@ parser.add_argument("--seconds", type=float, default=10)
 parser.add_argument("--video", default="phone", help="which recording: phone, or phone-high (a High profile one)")
 parser.add_argument("--adb", help="a real adb, which gets to the fake phone as to any")
 parser.add_argument("--label", default="", help="a word for the report's name, such as how it's drawn")
-parser.add_argument("--late-acks", action="store_true", help="as if Handset didn't have Windows acknowledge at once")
+parser.add_argument("--as-it-came", action="store_true", help="the video's header as the phone sent it (sps.py)")
 parser.add_argument("--quick", action="store_true", help="the measurement alone: no menu, no other window")
 arguments = parser.parse_args()
 OUT = os.path.abspath(arguments.out)
@@ -117,8 +117,8 @@ report["decoders here"] = [name for name in CANDIDATES if Gst.ElementFactory.fin
 if arguments.decoder:
     decoder.DECODERS["h264"] = (arguments.decoder,)
 report["adb"] = android.adb_binary()
-if arguments.late_acks:
-    android.system.prompt = lambda _sock: None
+if arguments.as_it_came:
+    decoder.system.WHOLE_PICTURES = False
 report["decoder"] = decoder.decoder("h264")
 step("decoders here:", report["decoders here"], "using", report["decoder"])
 

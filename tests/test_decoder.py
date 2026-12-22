@@ -277,6 +277,30 @@ class WholePicturesTest(unittest.TestCase):
         self.assertEqual((shown[-1].get_width(), shown[-1].get_height()), (1080, 2400))
 
 
+    def test_a_phone_that_does_send_them_out_of_order_loses_none(self):
+        self.addCleanup(setattr, decoding, "_out_of_order", False)
+        shown, afresh = [], []
+        with mock.patch.object(decoding.system, "WHOLE_PICTURES", True), \
+                mock.patch.dict(decoding.DECODERS, {"h264": ("avdec_h264",)}):
+            decoder = Decoder("h264", shown.append, gpu_frames=False, on_broken=lambda: afresh.append(True))
+            decoder.whole = True
+            decoder.start()
+            self.addCleanup(decoder.stop)
+            packets = list(recorded("phone-reorders.scrcpy"))
+            for packet in packets[:4]:
+                decoder.push(packet)
+            self.assertTrue(until(lambda: afresh))  # the phone's asked to start its video again
+            self.assertEqual(len(afresh), 1)
+            before = decoder.decoded
+            for packet in packets:
+                decoder.push(packet)
+            # All but the few a decoder keeps back in case (there are 24 pictures).
+            self.assertTrue(until(lambda: decoder.decoded - before >= 18, 5), decoder.decoded - before)
+        self.assertEqual(len(afresh), 1)
+        said = decoding.sps.read(decoding.sps.units(packets[0])[0])
+        self.assertIsNone(said["reorder"])
+
+
 class GivingUpTest(unittest.TestCase):
     """A graphics card's decoder that's there but gives nothing makes way for the next."""
 

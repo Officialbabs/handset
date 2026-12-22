@@ -50,6 +50,7 @@ DRM_PLANES = {"NV12": 2, "P010": 2, "YU12": 3}
 
 
 _software_drawn = False
+_out_of_order = False  # a phone sent pictures so (sps.py)
 _given_up: set[str] = set()  # decoders that gave no picture here
 
 
@@ -277,10 +278,13 @@ class Decoder:
         source = self.source
         if source:
             if self._whole() and self.codec == "h264":
+                said = data if _out_of_order else sps.in_order(data)
                 if sps.only_headers(data):  # they go with the first picture: they aren't one themselves
-                    self.headers = sps.in_order(data)
+                    self.headers = said
                     return
-                data, self.headers = self.headers + sps.in_order(data), b""
+                if not _out_of_order and sps.out_of_order(data):
+                    GLib.idle_add(self._as_it_came, self.pipeline)
+                data, self.headers = self.headers + said, b""
             source.emit("push-buffer", Gst.Buffer.new_wrapped(data))
             self.unanswered += 1
             if self.unanswered == GIVE_UP_AFTER:
@@ -328,6 +332,15 @@ class Decoder:
         else:
             self._give_up()
         self._start_again()
+
+    def _as_it_came(self, pipeline):
+        """This phone does send pictures out of order: from now on no stream's header says it doesn't."""
+        global _out_of_order
+        if pipeline is self.pipeline and not self.stopped and not _out_of_order:
+            debug("the phone sends pictures out of order: its video as it comes, a little later")
+            _out_of_order = True
+            self._start_again()
+        return GLib.SOURCE_REMOVE
 
     def _no_pictures(self, pipeline):
         """A decoder that takes the stream and shows nothing for it."""

@@ -42,12 +42,8 @@ def desk(width: int, height: int) -> tuple[int, int]:
     return width, height
 
 
-def settle() -> bool:
+def settle(_shadow) -> bool:
     return True
-
-
-def prompt(sock: socket.socket):
-    pass
 
 
 def file_name(name: str) -> str:

@@ -9,7 +9,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from handset.sps import SPS, read, rewritten, units  # noqa: E402
+from handset.sps import SPS, out_of_order, read, rewritten, saying, units  # noqa: E402,F401
 
 
 def packets(path: str):

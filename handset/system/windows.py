@@ -20,7 +20,6 @@ ADB_FROM_GOOGLE = "windows"
 USBMUXD = ("127.0.0.1", 27015)
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 SPI_GETWORKAREA = 0x30
-SIO_TCP_SET_ACK_FREQUENCY = 0x98000017
 SWP_MOVE_ONLY = 0x01 | 0x04 | 0x10  # its size, its place among the others and what's in front as they are
 # Names Windows keeps for devices, whatever comes after a dot.
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
@@ -85,9 +84,10 @@ def inside(window: tuple[int, int, int, int], work: tuple[int, int, int, int]) -
 _settled: set[int] = set()  # the windows already placed: from then on they're where the person puts them
 
 
-def settle() -> bool:
+def settle(shadow: tuple[int, int, int, int]) -> bool:
     """Windows opens a window a step down from the last, though its end may be under the taskbar:
-    each new one of Handset's is moved to where all of it shows. Whether there was a new one."""
+    each new one of Handset's is moved to where all of it shows. `shadow` is how much further GTK's
+    window goes each way than what's seen of it (left, top, right, bottom). Whether there was one."""
     user = ctypes.windll.user32
     user.MonitorFromWindow.restype = ctypes.c_void_p
     there = []
@@ -108,20 +108,11 @@ def settle() -> bool:
                                             ctypes.byref(about)):
             continue
         _settled.add(handle)
-        now = (window.left, window.top, window.right, window.bottom)
+        now = (window.left + shadow[0], window.top + shadow[1], window.right - shadow[2], window.bottom - shadow[3])
         left, top = inside(now, (about.rcWork.left, about.rcWork.top, about.rcWork.right, about.rcWork.bottom))
         if (left, top) != now[:2]:
-            user.SetWindowPos(ctypes.c_void_p(handle), None, left, top, 0, 0, SWP_MOVE_ONLY)
+            user.SetWindowPos(ctypes.c_void_p(handle), None, left - shadow[0], top - shadow[1], 0, 0, SWP_MOVE_ONLY)
     return len(_settled) > before
-
-
-def prompt(sock: socket.socket) -> bool:
-    """What comes on a connection acknowledged at once. Windows waits to see if more comes, and adb
-    keeps a small piece until the one before is acknowledged, so a phone's pictures would come in
-    twos and every other one too late to show: 30 a second for 60. Whether Windows agreed."""
-    every, got = ctypes.c_ulong(1), ctypes.c_ulong()
-    return not ctypes.windll.ws2_32.WSAIoctl(ctypes.c_size_t(sock.fileno()), SIO_TCP_SET_ACK_FREQUENCY, ctypes.byref(every),
-                                             ctypes.sizeof(every), None, 0, ctypes.byref(got), None, None)
 
 
 def file_name(name: str) -> str:

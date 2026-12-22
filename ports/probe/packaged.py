@@ -7,6 +7,7 @@ only Python, none of Handset's libraries.
 import argparse
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -106,6 +107,9 @@ def places(name, process):
     from ctypes import wintypes
 
     user, there = ctypes.windll.user32, []
+    # GTK's windows go further than what's seen of them, by the shadow round it: Handset says how far.
+    shadows = re.findall(r"its shadow: (\d+) (\d+) (\d+) (\d+)", said("without-adb"))
+    shadow = [int(side) for side in shadows[-1]] if shadows else [0] * 4
     work = wintypes.RECT()
     user.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
 
@@ -114,7 +118,7 @@ def places(name, process):
         user.GetWindowThreadProcessId(wintypes.HWND(handle), ctypes.byref(whose))
         if whose.value == process.pid and user.IsWindowVisible(wintypes.HWND(handle)):
             user.GetWindowRect(wintypes.HWND(handle), ctypes.byref(box))
-            there.append((box.left, box.top, box.right, box.bottom))
+            there.append((box.left + shadow[0], box.top + shadow[1], box.right - shadow[2], box.bottom - shadow[3]))
         return True
 
     user.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), None)

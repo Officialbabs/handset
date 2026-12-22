@@ -38,6 +38,7 @@ jobs:
         run: |
           probe() { perl -e 'alarm 90; exec @ARGV' "$PY" ports/probe/probe.py out --seconds 4 "$@" > log.txt 2>&1 || tail -40 log.txt; mkdir -p logs; cat log.txt >> logs/all.txt; }
           probe --video phone-high --adb "$ANDROID_HOME/platform-tools/adb"
+          probe --video phone-high --adb "$ANDROID_HOME/platform-tools/adb" --quick --as-it-came --label as-it-came
           python3 ports/probe/summary.py out --must own-high-adb
       - name: The package
         if: always() && inputs.package
@@ -110,7 +111,7 @@ jobs:
           mkdir -p logs
           adb="$(cygpath -m "$ANDROID_HOME")/platform-tools/adb.exe"
           timeout 100 python ports/probe/probe.py out --seconds 4 --video phone-high --adb "$adb" > logs/all.txt 2>&1 || tail -40 logs/all.txt
-          timeout 60 python ports/probe/probe.py out --seconds 4 --video phone-high --adb "$adb" --quick --late-acks --label late >> logs/all.txt 2>&1 || tail -40 logs/all.txt
+          timeout 60 python ports/probe/probe.py out --seconds 4 --video phone-high --adb "$adb" --quick --as-it-came --label as-it-came >> logs/all.txt 2>&1 || tail -40 logs/all.txt
           python ports/probe/summary.py out --must own-high-adb
         env:
           MSYS2_ENV_CONV_EXCL: ANDROID_HOME
