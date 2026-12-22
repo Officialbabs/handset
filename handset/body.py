@@ -15,6 +15,7 @@ import os
 import re
 from dataclasses import asdict, dataclass
 
+from . import system
 from .log import debug
 
 
@@ -118,7 +119,7 @@ def iphone_body(model: str, screen: tuple[int, int]) -> Body:
 # ---- Kept ----------------------------------------------------------------------------------------
 
 def bodies_path() -> str:
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "bodies.json")
 
 

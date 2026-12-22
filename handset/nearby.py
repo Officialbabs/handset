@@ -15,14 +15,13 @@ asking (its desktop entry names both).
 from __future__ import annotations
 
 import os
-import pwd
 import socket
 import time
 from collections.abc import Callable
 
 from gi.repository import Gio, GLib
 
-from . import APP_ID
+from . import APP_ID, system
 from .log import debug
 
 VISIBLE_S = 600
@@ -37,7 +36,7 @@ SHOWN_FILE, WORDS_FILE = "handset-nearby.on", "handset-nearby.words"
 
 
 def runtime_dir() -> str:
-    return os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/handset-{os.getuid()}"
+    return system.runtime_dir()
 
 
 # The switch's line while only Quick Share listens (AirDrop's radio couldn't come up: the
@@ -83,6 +82,8 @@ def computer_name() -> str:
                         return pretty
     except OSError:
         pass
+    import pwd  # (Linux's and macOS's)
+
     try:
         person = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].split()[0]
     except (KeyError, IndexError):

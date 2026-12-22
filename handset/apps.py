@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from gi.repository import GLib
 
-from . import APP_ID
+from . import APP_ID, system
 
 ENTRY = "Desktop Entry"
 
@@ -57,7 +57,7 @@ def app_id(phone_id: str, app: str) -> str:
 
 
 def data_dir() -> str:
-    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return system.data_dir()
 
 
 def applications_dir() -> str:
@@ -80,7 +80,7 @@ def icon_files(phone_id: str, app: str) -> list[str]:
 
 def cache_dir(phone_id: str) -> str:
     """Where a phone's app icons are kept, as they're read from it."""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "apps", hashlib.sha1(phone_id.encode()).hexdigest()[:16])
 
 
@@ -90,7 +90,7 @@ def cached_icon(folder: str, app: str) -> str:
 
 
 def dock_path() -> str:
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     return os.path.join(config, "os-ai", "dock.ini")
 
 

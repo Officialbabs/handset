@@ -4,7 +4,8 @@ into a phone's window, and it's on the phone; copy on the phone, and it's on the
 The desktop lets only the window in front read or set the clipboard, so it goes with Handset's
 windows: whenever one of them comes to the front the computer's text or image goes to its phones
 (if it's new). What's copied on a phone is on the computer's clipboard at once, whatever's in
-front, where the desktop lets a clipboard manager set it (Wayland's data-control, as wl-copy does);
+front, where the desktop lets a clipboard manager set it (Wayland's data-control, as wl-copy does;
+macOS and Windows let any program);
 elsewhere at once if a Handset window is in front, else as soon as one comes forward. Text and images: an
 image goes onto the phone's clipboard itself, never into its gallery or files, to paste in any
 app that takes one (images come back from an iPhone; from Android, text only). Each phone has
@@ -24,6 +25,7 @@ import gi
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject  # noqa: E402
 
+from . import system  # noqa: E402
 from .log import debug  # noqa: E402
 
 # Images as they're copied, in the order they're taken (as they are: no converting).
@@ -105,7 +107,7 @@ class ClipboardSync:
         if wl_copy(text.encode(), "text/plain;charset=utf-8"):
             self.sent, self.sent_image = text, None  # the phones' already: not sent back
             self.pending = self.pending_image = None
-        elif self._front():
+        elif self._front() or system.CLIPBOARD_ANYTIME:
             self._to_desk(text)
         else:
             self.pending = text  # onto the computer's clipboard when a Handset window comes forward
@@ -126,7 +128,7 @@ class ClipboardSync:
         if wl_copy(read_file(path), mime):
             self.sent_image, self.sent = image_digest(path), None
             self.pending = self.pending_image = None
-        elif self._front():
+        elif self._front() or system.CLIPBOARD_ANYTIME:
             self._image_to_desk(path, mime)
         else:
             self.pending_image, self.pending = (path, mime), None

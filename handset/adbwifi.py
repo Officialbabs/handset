@@ -24,6 +24,7 @@ from collections.abc import Callable
 
 from gi.repository import GLib
 
+from . import system
 from .log import debug
 
 SERVICE = "_adb._tcp"
@@ -39,7 +40,7 @@ def serial_of(name: str) -> str | None:
 
 
 def remembered_path() -> str:
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "adb-wifi.json")
 
 
@@ -99,7 +100,7 @@ class WifiReconnect:
     wanted at once (their files searched)."""
 
     def __init__(self, wanted: Callable[[], set[str]], browser=None):
-        from .avahi import Browser
+        from .discover import Browser
 
         self.wanted = wanted
         self.seen: dict[str, tuple[str, int]] = {}  # serial → where its adb says it listens

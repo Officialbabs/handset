@@ -12,6 +12,7 @@ import time
 import urllib.parse
 import urllib.request
 
+from . import system
 from .log import debug
 
 SEARCH = "https://itunes.apple.com/search"
@@ -23,7 +24,7 @@ NONE_FOR_S = 7 * 24 * 3600
 
 
 def folder() -> str:
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "covers")
 
 

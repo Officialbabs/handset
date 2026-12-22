@@ -35,6 +35,7 @@ from dataclasses import dataclass
 
 from gi.repository import Gio, GLib
 
+from . import system
 from .gestures import Gesture
 from .log import DEBUG, debug
 
@@ -55,7 +56,7 @@ HELPER_PLACES = (os.path.expanduser("~/.local/lib/handset/handset-ios"),
                  os.path.join(HERE, "ios", "target", "release", "handset-ios"))
 # The pairings that let an iPhone be reached over Wi-Fi, by its UDID: the ones Ada's desktop
 # made, then Handset's own.
-CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+CONFIG = system.config_dir()
 PAIRINGS = (os.path.join(CONFIG, "ada", "phones"), os.path.join(CONFIG, "handset", "pairings"))
 # The digitizer's range, edge to edge, whatever the screen's size.
 SPAN = 65535
@@ -92,7 +93,7 @@ UTIS = {"image/png": "public.png", "image/jpeg": "public.jpeg"}
 
 def clip_folder() -> str:
     """Where images on the clipboard wait between the computer and the phones (only this person's)."""
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/handset-{os.getuid()}"
+    runtime = system.runtime_dir()
     folder = os.path.join(runtime, "handset-clipboard")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     return folder

@@ -26,6 +26,7 @@ from collections.abc import Callable
 
 from gi.repository import Gio, GLib
 
+from . import system
 from .log import debug
 
 MPRIS = "org.mpris.MediaPlayer2."
@@ -61,7 +62,7 @@ REMEMBERED_S = 2
 
 
 def wanted() -> bool:
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     try:
         with open(os.path.join(config, "handset", "settings.json")) as file:
             return json.load(file).get("auto_pause", True) is not False
@@ -72,7 +73,7 @@ def wanted() -> bool:
 def owed_path() -> str:
     """The phones' sound still owed its volume when the sync stopped, for the next one: the sound
     server keeps it lowered through a reboot."""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "lowered.json")
 
 

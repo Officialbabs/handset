@@ -1,0 +1,157 @@
+"""Handset's own window offers what the system it's on has: everything on Linux, and on macOS and
+Windows nothing that does nothing there."""
+
+import importlib
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+from handset import addphone, adbtool, phones, system  # noqa: E402
+from handset.service import Phone  # noqa: E402
+
+DISPLAY = Gtk.init_check()
+PIXEL = Phone(id="FAKE7", name="Pixel 7", platform="android", online=True, usb=True, wifi=False, ada_allowed=False,
+              ada_doing=None, ada_paused=False, problem=None, model="Pixel 7")
+
+
+def words(widget, found=None):
+    """Every title, label and tooltip shown in a widget."""
+    found = [] if found is None else found
+    if not widget.get_visible():
+        return found
+    if isinstance(widget, Adw.PreferencesRow):
+        found.append(widget.get_title())
+        if isinstance(widget, Adw.ActionRow):
+            found.append(widget.get_subtitle() or "")
+    if isinstance(widget, Gtk.Label):
+        found.append(widget.get_label())
+    if isinstance(widget, Gtk.Button) and widget.get_label():
+        found.append(widget.get_label())
+    child = widget.get_first_child()
+    while child:
+        words(child, found)
+        child = child.get_next_sibling()
+    return found
+
+
+class FakeWatch:
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
+@unittest.skipUnless(DISPLAY, "no display")
+class OfferedTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = Adw.Application(application_id="io.github.Officialbabs.HandsetTestWindow")
+        cls.app.settings, cls.app.sound = {}, None
+        cls.app.is_connected = cls.app.over_wifi = lambda _phone: True
+        cls.app.register(None)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for patch in (mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": folder.name, "HANDSET_PHONES": "own",
+                                                   "HANDSET_ADB": "/bin/true"}),
+                      mock.patch.object(phones, "watch", lambda _changed: FakeWatch()),
+                      mock.patch.object(phones.Gio, "bus_get_sync", side_effect=GLib.Error),  # never the real Bluetooth
+                      mock.patch.object(addphone, "watch", lambda _changed: FakeWatch())):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def on(self, name):
+        module = importlib.import_module(f"handset.system.{name}")
+        for part in system.__all__:
+            if part not in ("PARTS", "config_dir", "data_dir", "cache_dir", "runtime_dir", "prepare", "lock"):
+                patch = mock.patch.object(system, part, getattr(module, part))
+                patch.start()
+                self.addCleanup(patch.stop)
+
+    def window(self):
+        window = phones.PhonesWindow(self.app)
+        self.addCleanup(window.destroy)
+        window._phones_changed([PIXEL])
+        window._checked(phones.checks())
+        return window
+
+    def test_linux_has_it_all(self):
+        self.on("linux")
+        window = self.window()
+        said = words(window.page.view)
+        for title in ("Pixel 7", "Notifications", "One thing playing at a time", "Phone files in the file manager",
+                      "Send to a nearby phone", "iPhones by cable", "AirDrop", "Bluetooth", "Android apps in desktop layout"):
+            self.assertIn(title, said)
+        page = words(phones.PhonePage(window, PIXEL).page.view)
+        self.assertIn("Open in Files", page)
+        self.assertIn("Bluetooth", page)
+
+    def test_elsewhere_only_what_works(self):
+        for name in ("mac", "windows"):
+            with self.subTest(name):
+                self.on(name)
+                window = self.window()
+                said = words(window.page.view) + words(phones.PhonePage(window, PIXEL).page.view)
+                for title in ("Pixel 7", "Android apps in desktop layout", "Opened apps in windows of their own",
+                              "Android phones", "Video on the graphics card", "Show the phone", "Apps", "Play sound here"):
+                    self.assertIn(title, said)
+                for title in ("Notifications", "One thing playing at a time", "Phone files in the file manager",
+                              "Open in Files", "Bluetooth", "AirDrop", "Quick Share", "Start at sign-in"):
+                    self.assertNotIn(title, said)
+                everything = " ".join(said)
+                for linux in ("install.sh", "usbmuxd", "VA-API", "android-tools", "iPhone", "notification", "dock"):
+                    self.assertNotIn(linux, everything)
+
+    def test_adding_a_phone_asks_which_only_where_there_are_two_kinds(self):
+        for name, pages in (("linux", "choose"), ("mac", "android"), ("windows", "android")):
+            with self.subTest(name):
+                self.on(name)
+                dialog = addphone.AddPhoneDialog(self.window())
+                self.addCleanup(dialog._closed, dialog)
+                self.assertEqual(dialog.nav.get_visible_page().get_tag(), pages)
+
+    def test_without_adb_it_offers_to_get_it_first(self):
+        self.on("mac")
+        offered = []
+        with mock.patch.object(adbtool, "needed", lambda: True), \
+                mock.patch.object(adbtool, "offer", lambda _window, _say, done: offered.append(done)), \
+                mock.patch.object(addphone, "AddPhoneDialog") as dialog:
+            window = self.window()
+            window.add_phone()
+            dialog.assert_not_called()
+            adbtool.needed = lambda: False
+            offered[0]()
+            dialog.assert_called_once()
+
+    def test_google_s_terms_are_shown_before_anything_comes(self):
+        self.on("mac")
+        window = self.window()
+        window.present()
+        said, shown = [], []
+        tools = adbtool.Tools("37.0.3", "https://example.invalid/tools.zip", 16_597_626, "0" * 40, "Terms to agree to")
+        with mock.patch.object(adbtool, "look", lambda: tools), \
+                mock.patch.object(adbtool, "fetch", lambda _tools: self.fail("fetched without a yes")), \
+                mock.patch.object(Adw.AlertDialog, "present", lambda dialog, _on: shown.append(dialog)):
+            adbtool.offer(window, said.append, lambda: self.fail("done without a yes"))
+            loop = GLib.MainLoop()
+            GLib.timeout_add(5000, loop.quit)
+            GLib.timeout_add(10, lambda: loop.quit() if shown else True)
+            loop.run()
+            dialog = shown[0]
+            self.assertIn("17 MB", dialog.get_body())
+            self.assertIn("Terms to agree to", words(dialog.get_extra_child()))
+            self.assertEqual(dialog.get_close_response(), "cancel")
+            dialog.emit("response", "cancel")
+
+
+if __name__ == "__main__":
+    unittest.main()

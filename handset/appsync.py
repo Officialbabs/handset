@@ -16,7 +16,6 @@ iPhone's icons come with its list, through Handset's helper.
 from __future__ import annotations
 
 import dataclasses
-import fcntl
 import json
 import os
 import signal
@@ -27,7 +26,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import APP_ID, DEFAULT_APP_ID, apps
+from . import APP_ID, apps, DEFAULT_APP_ID, system
 from .apps import PhoneApp
 from .log import debug
 from .media import NowPlaying, PhonePlayer
@@ -60,7 +59,7 @@ def last_seen_path() -> str:
     """When each phone was last connected, kept so a restart (or a phone dozing off Wi-Fi)
     doesn't take ~200 entries out of the desk's search and put them back minutes later —
     the desk re-reads every entry each time, and search drags while it does."""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "last_seen.json")
 
 
@@ -74,7 +73,7 @@ def load_last_seen() -> dict[str, float]:
 
 
 def lock_path() -> str:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/handset-{os.getuid()}"
+    runtime = system.runtime_dir()
     return os.path.join(runtime, "handset-sync.lock")
 
 
@@ -82,9 +81,7 @@ def take_lock():
     """The lock only one sync holds (an open file), or None when another has it."""
     os.makedirs(os.path.dirname(lock_path()), exist_ok=True)
     file = open(lock_path(), "w")
-    try:
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    if not system.lock(file):
         file.close()
         return None
     return file
@@ -101,7 +98,7 @@ def running() -> bool:
 def start_if_needed():
     """The sync, started on its own when none is running (from Handset, say). A development or
     test copy of Handset (its own HANDSET_APP_ID) starts none: it would keep the real desk's."""
-    if APP_ID != DEFAULT_APP_ID or running():
+    if "background" not in system.HAS or APP_ID != DEFAULT_APP_ID or running():
         return
     try:
         subprocess.Popen([apps.launcher(), "--sync"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -146,7 +143,7 @@ def ask_to_stop_receiving():
 
 
 def notification_state_path() -> str:
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     return os.path.join(config, "handset", "notifications.json")
 
 
@@ -160,7 +157,7 @@ def known_iphones() -> set[str]:
 
 
 def settings_file() -> str:
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     return os.path.join(config, "handset", "settings.json")
 
 
@@ -602,7 +599,7 @@ class AppSync:
             backend = phonefs.Android(serial) if serial else None
         mounted = None
         if backend:
-            cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+            cache = system.cache_dir()
             mounted = phonefs.FileSystem(backend, os.path.join(phonefs.phones_folder(), phonefs.folder_name(phone.name)),
                                          os.path.join(cache, "handset", "files", phonefs.cache_name(phone.id)))
             problem = mounted.start()

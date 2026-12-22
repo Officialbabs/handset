@@ -30,6 +30,7 @@ from queue import Queue
 import gi
 from gi.repository import GLib  # noqa: E402
 
+from . import system  # noqa: E402
 from .gestures import Gesture  # noqa: E402
 from .log import DEBUG, debug  # noqa: E402
 
@@ -229,7 +230,8 @@ def follow_screen(device, take: Callable[[str], bool]):
 
 def adb_binary() -> str | None:
     """adb, or HANDSET_ADB (the tests' stand-in)."""
-    return os.environ.get("HANDSET_ADB") or shutil.which("adb")
+    return os.environ.get("HANDSET_ADB") or shutil.which("adb") or next(
+        (place for place in system.adb_places() if os.path.isfile(place)), None)
 
 
 SERVER_CHECK_S = 10.0  # whether adb's server is there, asked at most this often
@@ -255,6 +257,15 @@ def keep_server(binary: str):
         return  # there already
     except OSError:
         pass
+    if system.NAME != "Linux":
+        # On its own first, its words nowhere: a server started by a call whose words are read keeps
+        # hold of where they go, and on Windows the reading would never end.
+        try:
+            subprocess.run([binary, "start-server"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.SubprocessError) as error:
+            debug("adb's server didn't start:", error)
+        return
     runner = shutil.which("systemd-run")
     if not runner:
         return  # the next adb call starts it, as ever
@@ -672,7 +683,7 @@ class Commands:
 # ---- Video ---------------------------------------------------------------------------------
 
 def own_scrcpy_server() -> str:
-    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    data = system.data_dir()
     return os.path.join(data, "handset", f"scrcpy-server-v{SCRCPY_VERSION}")
 
 
@@ -783,8 +794,9 @@ class Video:
         self.time_limit = True  # screenrecord's "--time-limit 0"; older Androids refuse it
 
     def start(self):
+        self.decoder.whole = self.kind == "scrcpy"  # (screenrecord's come as the pipe cuts them)
         if not self.decoder.start():
-            GLib.idle_add(self.on_ended, "Install gstreamer1.0-libav to show the phone's screen.")
+            GLib.idle_add(self.on_ended, system.missing("Install gstreamer1.0-libav to show the phone's screen."))
             return
         self._start_phone()
 
@@ -1520,10 +1532,12 @@ class AppScreen:
     def start(self):
         if not self.version:
             GLib.idle_add(self._ended,
-                          "Run Handset's install.sh (it fetches scrcpy's server) to open the phone's apps on the desk.")
+                          system.missing("Run Handset's install.sh (it fetches scrcpy's server) to open the phone's "
+                                         "apps on the desk."))
             return
+        self.decoder.whole = True
         if not self.decoder.start():
-            GLib.idle_add(self._ended, "Install gstreamer1.0-libav to show the phone's screen.")
+            GLib.idle_add(self._ended, system.missing("Install gstreamer1.0-libav to show the phone's screen."))
             return
         if not self.awake:
             self.wake()
@@ -2674,7 +2688,8 @@ class SoundLink:
         from .autopause import HANDSET_SOUND
 
         # Named, so the sound server (and auto-pause, lowering it a moment) knows it as the phone's.
-        sink = f'pulsesink client-name="{HANDSET_SOUND}"' if Gst.ElementFactory.find("pulsesink") else "autoaudiosink"
+        pulse = system.NAME == "Linux" and Gst.ElementFactory.find("pulsesink")
+        sink = f'pulsesink client-name="{HANDSET_SOUND}"' if pulse else "autoaudiosink"
         pipeline = Gst.parse_launch(
             "appsrc name=source is-live=true do-timestamp=true format=time "
             'caps="audio/x-opus,channel-mapping-family=(int)0,rate=(int)48000,channels=(int)2" ! '
@@ -2689,7 +2704,8 @@ class SoundLink:
         version = scrcpy_version()
         if not version:
             GLib.idle_add(self._ended,
-                          "Run Handset's install.sh (it fetches scrcpy's server) to play the phone's sound here.")
+                          system.missing("Run Handset's install.sh (it fetches scrcpy's server) to play the phone's "
+                                         "sound here."))
             return
         scid = f"{secrets.randbits(31):08x}"
         try:

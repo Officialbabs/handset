@@ -16,7 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from . import apps  # noqa: E402
+from . import apps, system  # noqa: E402
 from .apps import PhoneApp, cache_dir, cached_icon  # noqa: E402
 from .log import debug  # noqa: E402
 from .service import Phone  # noqa: E402
@@ -122,6 +122,7 @@ class AppsDialog(Adw.Dialog):
             pin = Gtk.ToggleButton(icon_name="view-pin-symbolic", valign=Gtk.Align.CENTER,
                                    active=apps.is_pinned(self.phone.id, app))
             pin.add_css_class("flat")
+            pin.set_visible("launchers" in system.HAS)
             self._pin_tip(pin)
             pin.connect("toggled", self._pin_toggled, name, app)
             row.add_suffix(pin)

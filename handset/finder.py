@@ -22,6 +22,7 @@ from dataclasses import dataclass, replace
 
 from gi.repository import GLib
 
+from . import system
 from .log import debug
 from .service import Phone
 
@@ -64,7 +65,7 @@ def iphone_model(product: str) -> str:
 
 
 def known_path() -> str:
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     return os.path.join(config, "handset", "phones.json")
 
 
@@ -174,10 +175,11 @@ def recv_all(sock: socket.socket, count: int) -> bytes | None:
 
 def mux_ask(message: dict, timeout: float = 5) -> tuple[dict | None, socket.socket | None]:
     """One request to usbmuxd, its answer, and the socket (a Connect's is then the phone's)."""
-    sock = socket.socket(socket.AF_UNIX)
-    sock.settimeout(timeout)
     try:
-        sock.connect(USBMUXD)
+        sock = system.usbmuxd(timeout)
+    except OSError:
+        return None, None
+    try:
         sock.sendall(mux_message({"ClientVersionString": "handset", "ProgName": "handset", **message}))
         return mux_read(sock), sock
     except OSError:
@@ -243,19 +245,20 @@ class OwnWatch:
         self.adb_process: subprocess.Popen | None = None
         self.mux: socket.socket | None = None
         self.said: list[Phone] | None = None
-        self.browser = None  # avahi.Browser: Android phones on Wi-Fi with Wireless debugging
+        self.browser = None  # discover.Browser: Android phones on Wi-Fi with Wireless debugging
         self.reconnect_timer = 0
         self.battery_timer = 0
         self.connecting: set[str] = set()
 
     def start(self):
-        from .avahi import Browser
+        from .discover import Browser
         from .pairing import CONNECTING
 
         self.stopped = False
         self._say()
         threading.Thread(target=self._track_android, daemon=True).start()
-        threading.Thread(target=self._track_iphones, daemon=True).start()
+        if "iphone" in system.HAS:
+            threading.Thread(target=self._track_iphones, daemon=True).start()
         self.browser = Browser(CONNECTING, self._wireless_found)
         if not self.browser.start():
             self.browser = None
@@ -347,7 +350,10 @@ class OwnWatch:
                                                     stderr=subprocess.DEVNULL)
             except (OSError, TypeError) as error:  # no adb here: no Android phones
                 debug("adb isn't there:", error)
-                return
+                if not system.ADB_FROM_GOOGLE:
+                    return
+                time.sleep(AGAIN_S)  # Handset may fetch it yet (adbtool.py)
+                continue
             read_frames(self.adb_process.stdout, lambda payload: GLib.idle_add(self._adb_listed, payload))
             if self.stopped:
                 return

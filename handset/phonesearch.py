@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from gi.repository import Gio, GLib
 
-from . import APP_ID, apps
+from . import APP_ID, apps, system
 from .log import debug
 
 BUS_NAME = APP_ID + ".Sync"
@@ -160,7 +160,7 @@ def lister(backend) -> Callable[[], list[Found] | None]:
 def index_path(phone_id: str) -> str:
     from .phonefs import cache_name
 
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "search", cache_name(phone_id) + ".json")
 
 
@@ -218,7 +218,7 @@ def desktop_lists_phone_apps() -> bool:
     """Whether a desktop that lists phone apps itself is set to (its search settings say so): the
     apps are then left out of Handset's answer, so each shows once. No file, or one that can't
     be read, counts as not."""
-    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "ada", "search.ini")
+    path = os.path.join(system.config_dir(), "ada", "search.ini")
     settings = GLib.KeyFile()
     try:
         settings.load_from_file(path, GLib.KeyFileFlags.NONE)

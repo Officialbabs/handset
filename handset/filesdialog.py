@@ -18,6 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, GObject, Gtk  # noqa: E402
 
+from . import system  # noqa: E402
 from .service import Phone  # noqa: E402
 
 # Typing pauses this long before the folders below are searched too.
@@ -29,7 +30,7 @@ def downloads_dir() -> str:
 
 def opened_dir(phone_id: str) -> str:
     """Where files opened from the phone are kept a while."""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "opened", "".join(c if c.isalnum() else "_" for c in phone_id))
 
 
@@ -59,7 +60,8 @@ class FilesDialog(Adw.Dialog):
         self.back.connect("clicked", lambda _b: self.open_folder(os.path.dirname(self.folder)))
         send = Gtk.Button(icon_name="document-send-symbolic", tooltip_text="Send files here from this computer")
         send.connect("clicked", self._choose_to_send)
-        searching = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text="Search · Ctrl+F")
+        searching = Gtk.ToggleButton(icon_name="system-search-symbolic",
+                                     tooltip_text=f"Search · {system.said('Ctrl+F')}")
         header = Adw.HeaderBar()
         header.pack_start(self.back)
         header.pack_end(send)
@@ -72,7 +74,7 @@ class FilesDialog(Adw.Dialog):
         searching.bind_property("active", self.search_bar, "search-mode-enabled",
                                 GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE)
         keys = Gtk.ShortcutController()
-        keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string("<Control>f"),
+        keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(system.shortcut("<Control>f")),
                                            Gtk.CallbackAction.new(lambda *_a: (searching.set_active(True),
                                                                                self.search.grab_focus(), True)[2])))
         self.add_controller(keys)
@@ -195,7 +197,8 @@ class FilesDialog(Adw.Dialog):
             return
         for item in found:
             row = Adw.ActionRow(title=GLib.markup_escape_text(item.name), activatable=True)
-            when = time.strftime("%-d %b %Y, %H:%M", time.localtime(item.modified))
+            moment = time.localtime(item.modified)
+            when = f"{moment.tm_mday} " + time.strftime("%b %Y, %H:%M", moment)
             details = when if item.folder else f"{size_words(item.size)} · {when}"
             if where:
                 parent = self._parts(os.path.dirname(item.path))

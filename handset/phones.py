@@ -17,7 +17,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
-from . import look  # noqa: E402
+from . import look, system  # noqa: E402
 from .log import debug  # noqa: E402
 from .service import Phone, has_service, status_line, watch  # noqa: E402
 
@@ -35,12 +35,19 @@ SWITCHES = (
     ("phone_files", "Phone files in the file manager",
      "Each connected phone as a folder in Phones, in your home folder"),
 )
+# The ones that need a part of Handset not every system has (system.HAS): the rest are offered anywhere.
+NEEDS = {"phone_notifications": "notifications", "auto_pause": "auto_pause", "phone_files": "files_folder"}
+
+
+def offered(key: str) -> bool:
+    """Whether a switch does anything on this system."""
+    return NEEDS.get(key) is None or NEEDS[key] in system.HAS
 
 
 def autostart_path() -> str:
     from . import APP_ID
 
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     return os.path.join(config, "autostart", f"{APP_ID}.Sync.desktop")
 
 
@@ -74,6 +81,8 @@ def checks() -> list[tuple[str, bool, str]]:
     from . import android, finder, iphone
     from .decoder import hardware
 
+    if system.NAME != "Linux":
+        return packaged_checks()
     found = []
     found.append(("Android phones", bool(android.adb_binary()),
                   "adb is here" if android.adb_binary() else "Install adb (android-tools) to reach Android phones"))
@@ -92,10 +101,10 @@ def checks() -> list[tuple[str, bool, str]]:
                   if gpu else "Install your graphics card's VA-API driver for a lighter, smoother picture"))
     bluez = False
     try:
-        system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
-        bluez = system.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                                 "NameHasOwner", GLib.Variant("(s)", ("org.bluez",)), GLib.VariantType("(b)"),
-                                 Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        bluez = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "NameHasOwner", GLib.Variant("(s)", ("org.bluez",)), GLib.VariantType("(b)"),
+                              Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
     except GLib.Error:
         pass
     found.append(("Bluetooth", bluez, "For an iPhone's notifications and sound" if bluez else
@@ -109,6 +118,18 @@ def checks() -> list[tuple[str, bool, str]]:
     found.append(("Quick Share", not missing, "For Quick Share with Android phones" if not missing else
                   "Install Python's cryptography package for Quick Share with Android phones"))
     return found
+
+
+def packaged_checks() -> list[tuple[str, bool, str]]:
+    """The same on macOS and Windows, where everything but adb comes in Handset itself."""
+    from . import android
+    from .decoder import hardware
+
+    adb, version, gpu = android.adb_binary(), android.scrcpy_version(), hardware("h264")
+    return [("Android phones", bool(adb), "adb is here" if adb else "Get adb from Google to reach Android phones"),
+            ("Android apps and sound", bool(version), f"scrcpy {version} is here" if version else system.missing("")),
+            ("Video on the graphics card", gpu, "The phones' pictures are decoded by the graphics card" if gpu else
+             "This computer's processor decodes the phones' pictures")]
 
 
 def phone_picture(phone: Phone, size: int, **props) -> Gtk.Image:
@@ -176,10 +197,12 @@ class BluetoothState:
         self.devices: list[tuple[str, str, bool]] = []  # paired: (address, name, connected)
         self.signals: list[int] = []
         self.timer = 0
+        self.bus = None
+        if "bluetooth" not in system.HAS:
+            return
         try:
             self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
         except GLib.Error:
-            self.bus = None
             return
         self.signals.append(self.bus.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties",
                                                       "PropertiesChanged", None, "org.bluez.Device1",
@@ -263,7 +286,8 @@ class PhonesWindow(Adw.ApplicationWindow):
         self.waiting_group = Adw.PreferencesGroup(title="Plugged in, not ready yet", visible=False)
         self.page.body.append(self.waiting_group)
         self.page.body.append(self._settings_group())
-        self.page.body.append(self._nearby_group())
+        if "nearby" in system.HAS:
+            self.page.body.append(self._nearby_group())
         self.computer = Adw.PreferencesGroup(title="This computer")
         self.page.body.append(self.computer)
         self.nav.add(Adw.NavigationPage(title="Handset", tag="phones", child=self.page.view))
@@ -273,7 +297,8 @@ class PhonesWindow(Adw.ApplicationWindow):
         self.watch = watch(self._phones_changed)
         self.watch.start()
         self.connect("close-request", self._closing)
-        threading.Thread(target=lambda: GLib.idle_add(self._checked, checks()), daemon=True).start()
+        self.checked: list[Gtk.Widget] = []
+        self._check_again()
         self.waiting_timer = GLib.timeout_add_seconds(1, self._fill_waiting) if self.own else 0
 
     def say(self, text: str):
@@ -393,19 +418,34 @@ class PhonesWindow(Adw.ApplicationWindow):
             if not open_phone_settings():
                 self.say("Set phones up in the desktop's settings, under Phones")
             return
+        from . import adbtool
         from .addphone import AddPhoneDialog
 
+        if adbtool.needed() and kind != "ios":  # without it there's no Android phone to add
+            adbtool.offer(self, self.say, lambda: self._adb_came(kind, phone))
+            return
         AddPhoneDialog(self, kind, phone).present(self)
+
+    def _adb_came(self, kind: str | None, phone: Phone | None):
+        from .service import refresh_all
+
+        self._check_again()
+        refresh_all()  # the windows that said it was missing
+        self.say("adb is here: now add your phone")
+        self.add_phone(kind, phone)
+        return GLib.SOURCE_REMOVE
 
     # ---- Settings ---------------------------------------------------------------------------
 
     def _settings_group(self) -> Adw.PreferencesGroup:
         group = Adw.PreferencesGroup(title="Settings")
         for key, title, subtitle in SWITCHES:
+            if not offered(key):
+                continue
             row = Adw.SwitchRow(title=title, subtitle=subtitle, active=self.settings.get(key, True) is not False)
             row.connect("notify::active", self._switched, key)
             group.add(row)
-        if os.path.exists(autostart_path()):
+        if "background" in system.HAS and os.path.exists(autostart_path()):
             row = Adw.SwitchRow(title="Start at sign-in", active=starts_at_sign_in(),
                                 subtitle="Phone apps among yours, notifications and media controls, "
                                          "without Handset's window open")
@@ -454,12 +494,19 @@ class PhonesWindow(Adw.ApplicationWindow):
 
     # ---- This computer ----------------------------------------------------------------------
 
+    def _check_again(self):
+        threading.Thread(target=lambda: GLib.idle_add(self._checked, checks()), daemon=True).start()
+
     def _checked(self, found: list[tuple[str, bool, str]]):
+        for row in self.checked:
+            self.computer.remove(row)
+        self.checked = []
         for what, there, words in found:
             row = Adw.ActionRow(title=what, subtitle=words, use_markup=False)
             icon = Gtk.Image(icon_name="object-select-symbolic" if there else "dialog-warning-symbolic")
             icon.add_css_class("success" if there else "warning")
             row.add_suffix(icon)
+            self.checked.append(row)
             self.computer.add(row)
         return GLib.SOURCE_REMOVE
 
@@ -479,8 +526,9 @@ class PhonePage(Adw.NavigationPage):
         top = Adw.PreferencesGroup()
         app = window.get_application()
         self.connected = Adw.SwitchRow(title="Connected", active=app.is_connected(phone.id),
-                                       subtitle="Handset uses this phone: its window, notifications, clipboard "
-                                                "and sound. Off, it leaves the phone alone")
+                                       subtitle="Handset uses this phone: its window, "
+                                                + ("notifications, " if "notifications" in system.HAS else "")
+                                                + "clipboard and sound. Off, it leaves the phone alone")
         self.connected.connect("notify::active", lambda row, _p: app.is_connected(self.phone.id) != row.get_active()
                                and app.choose_phone(self.phone.id, connected=row.get_active()))
         top.add(self.connected)
@@ -495,6 +543,8 @@ class PhonePage(Adw.NavigationPage):
         self.about = {}
         for key, title in (("battery", "Battery"), ("system", "System"), ("seen", "Last connected"),
                            ("bluetooth", "Bluetooth")):
+            if key == "bluetooth" and "bluetooth" not in system.HAS:
+                continue
             row = Adw.ActionRow(title=title, use_markup=False)  # a fact: its value in sub, no click
             value = Gtk.Label(css_classes=["ada-value"], ellipsize=3, selectable=True)
             row.add_suffix(value)
@@ -507,6 +557,7 @@ class PhonePage(Adw.NavigationPage):
         apps = action_row("Apps", "view-app-grid-symbolic", self._apps, cue="go-next-symbolic")
         use.add(apps)
         self.files = action_row("Open in Files", "folder-symbolic", self._open_files, cue="adw-external-link-symbolic")
+        self.files.set_visible("files_folder" in system.HAS)
         use.add(self.files)
         body.append(use)
 
@@ -517,7 +568,7 @@ class PhonePage(Adw.NavigationPage):
                                    + (", its calls too" if phone.platform == "ios" else ""))
         self.sound.connect("notify::active", self._sound_switched)
         here.add(self.sound)
-        if phone.platform == "ios":
+        if phone.platform == "ios" and "bluetooth" in system.HAS:
             pair = Adw.ActionRow(title="Notifications over Bluetooth", use_markup=False,
                                  subtitle="Pair the iPhone with this computer once, from its Bluetooth settings")
             button = Gtk.Button(label="Pair…", valign=Gtk.Align.CENTER)
@@ -562,9 +613,10 @@ class PhonePage(Adw.NavigationPage):
         self.about["battery"].set_label(battery_words(phone) or "Not known")
         self.about["system"].set_label(phone.system_name or "Not known yet")
         self.about["seen"].set_label("Now" if phone.online else ago(phone.last_seen))
-        bluetooth = self.window.bluetooth.state(phone)
-        self.about["bluetooth"].set_label({"connected": "Connected", "paired": "Not connected"}.get(
-            bluetooth, "Not paired with this computer"))
+        if "bluetooth" in self.about:
+            bluetooth = self.window.bluetooth.state(phone)
+            self.about["bluetooth"].set_label({"connected": "Connected", "paired": "Not connected"}.get(
+                bluetooth, "Not paired with this computer"))
         self.set_title(phone.name)
         self.page.set_title(phone.name)
         self.page.set_subtext(" · ".join(x for x in (phone.model if phone.model != phone.name else "",
@@ -626,8 +678,9 @@ class PhonePage(Adw.NavigationPage):
 
     def _forget(self):
         dialog = Adw.AlertDialog(heading=f"Forget {self.phone.name}?",
-                                 body="It goes from Handset's phones, and its apps from your apps. Plugged in "
-                                      "again, it comes back.")
+                                 body="It goes from Handset's phones"
+                                      + (", and its apps from your apps" if "launchers" in system.HAS else "")
+                                      + ". Plugged in again, it comes back.")
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("forget", "Forget")
         dialog.set_response_appearance("forget", Adw.ResponseAppearance.DESTRUCTIVE)

@@ -15,7 +15,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from . import look  # noqa: E402
+from . import look, system  # noqa: E402
 from .service import Phone, watch  # noqa: E402
 
 ANDROID_STEPS = (
@@ -54,6 +54,8 @@ class AddPhoneDialog(Adw.Dialog):
         self.set_child(self.nav)
         self.android = AndroidPage(self)
         self.iphone = IPhonePage(self, phone)
+        if kind is None and "iphone" not in system.HAS:
+            kind = "android"  # the only phones there are here
         if kind is None:
             self.nav.add(self._choose())
         self.nav.add(self.android if kind != "ios" else self.iphone)
@@ -267,7 +269,7 @@ class IPhonePage(Adw.NavigationPage):
                 return
             extra = ["--images", folder]
         elif step == "wifi":
-            config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+            config = system.config_dir()
             extra = ["--out", os.path.join(config, "handset", "pairings", f"{self.phone.id}.rppairing")]
             self.wifi_button.set_sensitive(False)
         self._set(step, "running")

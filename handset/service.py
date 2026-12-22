@@ -15,6 +15,8 @@ from dataclasses import dataclass, replace
 
 from gi.repository import Gio, GLib
 
+from . import system
+
 # A watch that drops (the service restarting, say) is tried again after this long.
 RECONNECT_MS = 2000
 SERVICE = "/usr/lib/ada/desktop/bin/ada-phones"
@@ -39,7 +41,7 @@ CABLE_ONLY = "Plug it in: Wi-Fi is off for it in Handset"
 
 def choices() -> tuple[set[str], set[str]]:
     """The phones switched off in Handset, and the ones kept to their cables (its settings)."""
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     try:
         with open(os.path.join(config, "handset", "settings.json")) as file:
             settings = json.load(file)
@@ -110,6 +112,8 @@ def has_service() -> bool:
     wanted = os.environ.get("HANDSET_PHONES")
     if wanted in ("own", "service"):
         return wanted == "service"
+    if system.NAME != "Linux":
+        return False
     return os.path.exists(socket_path()) or os.path.exists(SERVICE)
 
 

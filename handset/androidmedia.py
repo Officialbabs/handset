@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from gi.repository import GLib
 
+from . import system
 from .log import debug
 from .media import NowPlaying
 
@@ -180,7 +181,7 @@ def helped(event: dict, received: float, art: str = "") -> NowPlaying | None:
 
 
 def covers_folder(serial: str) -> str:
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     return os.path.join(cache, "handset", "art", hashlib.sha1(serial.encode()).hexdigest()[:12])
 
 

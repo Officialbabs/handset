@@ -40,12 +40,14 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio  # noqa: E402
 
-from . import APP_ID  # noqa: E402
+from . import APP_ID, system  # noqa: E402
 
 
 def on_file() -> str:
     """Where Handset says it's on: the runtime folder always exists, so a watcher can watch it
     before Handset first runs."""
+    if system.NAME != "Linux":
+        return os.path.join(system.runtime_dir(), "handset.on")
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/ada-{os.getuid()}", "handset.on")
 
 
@@ -106,11 +108,11 @@ class App(Adw.Application):
         action = Gio.SimpleAction.new("new-window", None)
         action.connect("activate", lambda *_a: self.open_window(new=True))
         self.add_action(action)
-        self.set_accels_for_action("app.new-window", ["<Control><Shift>n"])
+        self.set_accels_for_action("app.new-window", [system.shortcut("<Control><Shift>n")])
         action = Gio.SimpleAction.new("phones", None)
         action.connect("activate", lambda *_a: self.show_phones())
         self.add_action(action)
-        self.set_accels_for_action("app.phones", ["<Control>comma"])
+        self.set_accels_for_action("app.phones", [system.shortcut("<Control>comma")])
 
     # ---- Which window shows which phone -----------------------------------------------------
 
@@ -147,7 +149,7 @@ class App(Adw.Application):
                     window.open_app(app)
                 return window
         phone_app = phone_app or find(phone_id, app) or PhoneApp(phone_id, phone_id, "", app, app)
-        if phone_app.platform:
+        if phone_app.platform and "launchers" in system.HAS:
             # An entry of its own, so its window counts as that app (in the dock, say).
             write_entry(phone_app, None, replace=False)
         window = Window(self, phone_app=phone_app)

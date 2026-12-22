@@ -32,7 +32,7 @@ try:
 except (ImportError, ValueError):
     GdkWayland = None
 
-from . import NAME  # noqa: E402
+from . import decoder, keys, NAME, system  # noqa: E402
 from . import body as bodies  # noqa: E402
 from .apps import PhoneApp  # noqa: E402
 from .gestures import SCROLL_PER_NOTCH, Fit, Gesture, classify, inside, safe_box, scroll, to_edge  # noqa: E402
@@ -159,7 +159,7 @@ SPECIAL_KEYS = {
 
 
 def settings_path() -> str:
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config = system.config_dir()
     return os.path.join(config, "handset", "settings.json")
 
 
@@ -377,6 +377,7 @@ class Window(Adw.ApplicationWindow):
         self.shown_at: tuple[int, int] | None = None
         self.resize_timer = 0
         GLib.timeout_add(1000, self._check_hidden)
+        self.connect_after("realize", lambda _w: decoder.drawn_by(self.get_renderer()))
         self.connect_after("map", self._mapped)
 
         provider = Gtk.CssProvider()
@@ -580,10 +581,11 @@ class Window(Adw.ApplicationWindow):
             self.bar.lead.append(self.app_icon)
             self._show_app_icon()
         self.bar.name.set_label(self.phone_app.name if self.phone_app else NAME)
-        self.bar.tools.append(self._tool("camera-photo-symbolic", "Screenshot · Ctrl+Shift+S", "win.screenshot"))
+        self.bar.tools.append(self._tool("camera-photo-symbolic", f"Screenshot · {system.said('Ctrl+Shift+S')}", "win.screenshot"))
         # An Android phone's own screen off while it's shown here (screenoff.py): a switch.
         self.screen_off_button = Gtk.ToggleButton(icon_name="display-brightness-symbolic", action_name="win.screen-off",
-                                                  tooltip_text="Phone screen off · Ctrl+Shift+O", visible=False,
+                                                  tooltip_text=f"Phone screen off · {system.said('Ctrl+Shift+O')}",
+                                                  visible=False,
                                                   valign=Gtk.Align.CENTER, can_focus=False, focus_on_click=False)
         self.screen_off_button.add_css_class("handset-tool")
         self.bar.tools.append(self.screen_off_button)
@@ -702,7 +704,7 @@ class Window(Adw.ApplicationWindow):
         self._action("maximize-window", lambda _a, _p: self.unmaximize() if self.is_maximized() else self.maximize())
         self._action("fullscreen", lambda _a, _p: self.unfullscreen() if self.is_fullscreen() else self.fullscreen())
         for action, accels in SHORTCUTS:
-            self.get_application().set_accels_for_action(action, accels)
+            self.get_application().set_accels_for_action(action, [system.shortcut(accel) for accel in accels])
 
     @staticmethod
     def _tool(icon: str, tip: str, action: str | None) -> Gtk.Button:
@@ -880,8 +882,9 @@ class Window(Adw.ApplicationWindow):
             menu = Gio.Menu()
             root.append_section(None, menu)
         if self.phone_app:
-            pinned = apps.is_pinned(self.phone_app.phone_id, self.phone_app.app)
-            menu.append("Unpin from the dock" if pinned else "Pin to the dock", "win.unpin" if pinned else "win.pin")
+            if "launchers" in system.HAS:
+                pinned = apps.is_pinned(self.phone_app.phone_id, self.phone_app.app)
+                menu.append("Unpin from the dock" if pinned else "Pin to the dock", "win.unpin" if pinned else "win.pin")
             if not moved:
                 menu.append("Show the whole phone", "win.whole-phone")
             if self.phone and self.phone.platform == "android" and self.settings.get("desktop_layout", True) is not False:
@@ -913,7 +916,8 @@ class Window(Adw.ApplicationWindow):
                 menu.append("Phone screen off", "win.screen-off")
             if camera:
                 menu.append_submenu("Use camera as webcam", camera)
-            menu.append("Pair an iPhone for notifications…", "win.pair-iphone")
+            if "bluetooth" in system.HAS:
+                menu.append("Pair an iPhone for notifications…", "win.pair-iphone")
             menu.append("New window", "app.new-window")
             menu.append("Phones and settings…", "app.phones")
         section = Gio.Menu()
@@ -979,7 +983,7 @@ class Window(Adw.ApplicationWindow):
         front one (webcam.py), as it is now."""
         from . import webcam
 
-        if not self.phone or self.phone.platform != "android":
+        if "webcam" not in system.HAS or not self.phone or self.phone.platform != "android":
             return None
         self.lookup_action("webcam").set_state(GLib.Variant("s", webcam.running(self.phone.id) or "off"))
         camera = Gio.Menu()
@@ -1215,6 +1219,14 @@ class Window(Adw.ApplicationWindow):
             self.phone = None
             self.set_title(NAME)
             self.bar.name.set_label(NAME)
+            from .adbtool import needed
+
+            if needed():
+                self._show_status("phone-symbolic", "One thing to get first",
+                                  "Handset reaches Android phones through adb, a small tool of Google's.", setup=True)
+                self.setup_button.set_label("Get adb…")
+                return
+            self.setup_button.set_label("Set up a phone…")
             self._show_status("phone-symbolic", "No phones yet",
                               f"Plug your phone in and set it up {set_up_where()}.", setup=True)
             return
@@ -2163,7 +2175,7 @@ class Window(Adw.ApplicationWindow):
         if not self.device:
             return False
         unit = controller.get_unit()
-        if unit == Gdk.ScrollUnit.WHEEL and controller.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
+        if unit == Gdk.ScrollUnit.WHEEL and keys.main_held(controller.get_current_event_state()):
             self._wheel_pinch(dy)  # Ctrl and the wheel: a pinch, as zooming does everywhere else
             return True
         # A mouse wheel turned with Shift held scrolls sideways, as everywhere else.
@@ -2496,13 +2508,13 @@ class Window(Adw.ApplicationWindow):
     def _key_pressed(self, _controller, keyval, _keycode, state):
         if not self.device:
             return False
-        if state & Gdk.ModifierType.CONTROL_MASK and not state & (Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
+        if keys.shortcut(state):
             letter = (Gdk.keyval_name(Gdk.keyval_to_lower(keyval)) or "").lower()
             shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
             if letter in EDIT_KEYS and (not shift or letter in EDIT_KEYS_SHIFTED):
                 self._edit(letter, shift)
                 return True
-        if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
+        if not keys.typing(state):
             return False  # the window's own shortcuts
         if not self.device.awake:
             self.device.wake()

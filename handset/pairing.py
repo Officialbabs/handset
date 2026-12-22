@@ -22,7 +22,8 @@ from collections.abc import Callable
 
 from gi.repository import GLib
 
-from .avahi import Browser
+from . import system
+from .discover import Browser
 from .log import debug
 
 PAIRING = "_adb-tls-pairing._tcp"
@@ -197,7 +198,7 @@ def wifi_by_cable(serial: str) -> tuple[str, int] | str:
 def ddi_folder() -> str | None:
     """Apple's developer disk image, as kept here (Handset's download, or one already on this
     computer), or None."""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     candidates = [os.path.join(cache, "handset", "ddi")]
     ada = os.path.join(cache, "ada", "phones")
     if os.path.isdir(ada):
@@ -231,7 +232,7 @@ def fetch_ddi(on_step: Callable[[str], None], url: str | None = None) -> str | N
     import urllib.request
 
     url = url or os.environ.get("HANDSET_DDI_URL") or DDI_URL
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    cache = system.cache_dir()
     folder = os.path.join(cache, "handset", "ddi")
     os.makedirs(folder, exist_ok=True)
     for number, name in enumerate(DDI_FILES, 1):
