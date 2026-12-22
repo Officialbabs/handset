@@ -1,6 +1,9 @@
 """What differs from system to system: each one gives the same names, Linux's are what they always
 were, and Handset's windows offer only what the system it's on has."""
 
+import ast
+import builtins
+import glob
 import importlib
 import os
 import subprocess
@@ -121,6 +124,32 @@ class WindowsTest(unittest.TestCase):
             subprocess.Popen(["adb"])
             subprocess.Popen(["adb"], creationflags=0x200)
         self.assertEqual([k["creationflags"] for k in started], [0x08000000, 0x08000200])
+
+
+class NamesTest(unittest.TestCase):
+    """A line only one system reaches is never run by the others' tests: at least every name in it
+    is one that's been made."""
+
+    def test_every_name_is_there(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for path in glob.glob(os.path.join(root, "handset", "**", "*.py"), recursive=True):
+            with open(path, encoding="utf-8") as file:
+                tree = ast.parse(file.read())
+            made = set(dir(builtins)) | {"__file__"}
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    made |= {(alias.asname or alias.name).split(".")[0] for alias in node.names}
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    made.add(node.name)
+                elif isinstance(node, ast.arg):
+                    made.add(node.arg)
+                elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+                    made.add(node.id)
+                elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+                    made.add(node.name)
+            missing = {(node.lineno, node.id) for node in ast.walk(tree)
+                       if isinstance(node, ast.Name) and node.id not in made}
+            self.assertEqual(missing, set(), path)
 
 
 if __name__ == "__main__":

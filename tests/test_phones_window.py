@@ -73,7 +73,11 @@ class OfferedTest(unittest.TestCase):
         module = importlib.import_module(f"handset.system.{name}")
         for part in system.__all__:
             if part not in ("PARTS", "config_dir", "data_dir", "cache_dir", "runtime_dir", "prepare", "lock"):
-                patch = mock.patch.object(system, part, getattr(module, part))
+                if part == "desk" and module.NAME == "Windows":
+                    # (Windows' own answer is only there on Windows: a laptop's, less its taskbar)
+                    patch = mock.patch.object(system, part, lambda width, height: (1280, 672))
+                else:
+                    patch = mock.patch.object(system, part, getattr(module, part))
                 patch.start()
                 self.addCleanup(patch.stop)
 
