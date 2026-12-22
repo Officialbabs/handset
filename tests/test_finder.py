@@ -14,9 +14,10 @@ import unittest
 
 from gi.repository import GLib
 
-from handset import finder, service
+from handset import finder, service, system
 from handset.finder import (OwnWatch, Subscription, iphone_model, load_known, parse_track, read_frames,
                             save_known)
+from tests import stand_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UDID = "00000000-0000000000000001"
@@ -123,7 +124,7 @@ class Finding(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = {k: os.environ.get(k) for k in ("HANDSET_ADB", "FAKEADB_DIR", "XDG_CONFIG_HOME")}
-        os.environ["HANDSET_ADB"] = os.path.join(HERE, "fakeadb.py")
+        os.environ["HANDSET_ADB"] = stand_in("fakeadb.py")
         os.environ["FAKEADB_DIR"] = self.tmp.name
         os.environ["XDG_CONFIG_HOME"] = self.tmp.name
         self.usbmuxd_path = finder.USBMUXD
@@ -147,6 +148,7 @@ class Finding(unittest.TestCase):
         os.replace(os.path.join(self.tmp.name, name + ".new"), os.path.join(self.tmp.name, name))
 
 
+@unittest.skipUnless("iphone" in system.HAS, "no iPhones here")
 class WatchTest(Finding):
     def test_both_kinds_found_and_remembered(self):
         usbmuxd = FakeUsbmuxd(finder.USBMUXD)

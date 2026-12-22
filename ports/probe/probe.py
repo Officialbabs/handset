@@ -375,6 +375,11 @@ def finish():
     if os.path.exists(touched):
         with open(touched) as file:
             report["the phone heard"] = len(file.readlines())
+        for name, what in (("phone-sent.txt", "the phone sent"), ("adb-took.txt", "adb took")):
+            path = os.path.join(os.environ["FAKEADB_DIR"], name)
+            if os.path.exists(path):
+                with open(path) as file:
+                    report[what] = file.read()
     app.turn_off()
     later(1, app.quit)
 

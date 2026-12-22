@@ -22,6 +22,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from . import system  # noqa: E402
+
 # Where the desktop leaves the wallpaper's accent: a first line "#rrggbb", or "amber".
 ACCENT_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                            "ada-liquid-glass", "accent")
@@ -405,7 +407,7 @@ def variables(theme: str, seed_colour: str) -> str:
 def stylesheet(theme: str, seed_colour: str) -> str:
     with open(os.path.join(os.path.dirname(__file__), "look.css"), encoding="utf-8") as file:
         css = file.read()
-    return variables(theme, seed_colour) + css.replace("%STRONG%", str(STRONG[theme]))
+    return variables(theme, seed_colour) + css.replace("%STRONG%", str(STRONG[theme])).replace("%SANS%", system.SANS)
 
 
 def whole_pixel_text(automatic: bool, scales: list[float]) -> bool:

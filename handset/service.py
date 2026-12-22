@@ -30,6 +30,8 @@ def socket_path() -> str:
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
         return os.path.join(runtime, "ada", "phones.sock")
+    if system.NAME != "Linux":
+        return os.path.join(system.runtime_dir(), "ada", "phones.sock")  # nothing's there: has_service()
     return os.path.join(f"/tmp/ada-{os.getuid()}", "ada", "phones.sock")
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import signal
 import threading
 import time
 
@@ -1103,7 +1104,7 @@ class Window(Adw.ApplicationWindow):
         if monitor is None:
             return 1366, 768
         geometry = monitor.get_geometry()
-        return geometry.width, geometry.height
+        return system.desk(geometry.width, geometry.height)
 
     def _monitor_rate(self) -> int:
         """Frames a second the window's monitor shows (60 when it doesn't say): what's asked of
@@ -1811,7 +1812,7 @@ class Window(Adw.ApplicationWindow):
             if system.NAME == "Windows":  # which has no such signal: once, a moment from now
                 self.snapshots = GLib.timeout_add_seconds(3, lambda: self._snapshot(path) and GLib.SOURCE_REMOVE)
             else:
-                self.snapshots = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, self._snapshot, path)
+                self.snapshots = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, self._snapshot, path)
         if self.stack.get_visible_child_name() != "screen":
             debug("window shows the phone's screen", self.get_width(), "x", self.get_height())
             self.stack.set_visible_child_name("screen")

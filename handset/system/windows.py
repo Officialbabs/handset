@@ -2,6 +2,7 @@
 Direct3D, no console windows behind the tools Handset runs. What Handset can't do here yet isn't
 in HAS, and its window doesn't offer it."""
 
+import ctypes
 import os
 import socket
 import subprocess
@@ -13,12 +14,23 @@ DECODERS = {"h264": ("d3d12h264dec", "d3d11h264dec", "avdec_h264", "openh264dec"
 WHOLE_PICTURES = True  # Direct3D's decoders wait as macOS's do (mac.py)
 CLIPBOARD_ANYTIME = True
 WINDOW_BUTTONS_FIRST = False
+SANS = '"Segoe UI"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = "windows"
 # Where Apple's own service (Apple Devices, or iTunes) listens for programs that work an iPhone.
 USBMUXD = ("127.0.0.1", 27015)
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+SPI_GETWORKAREA, GW_OWNER = 0x30, 4
+SWP_MOVE_ONLY = 0x01 | 0x04 | 0x10  # its size, its place among the others and what's in front as they are
 # Names Windows keeps for devices, whatever comes after a dot.
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
+
+
+class RECT(ctypes.Structure):
+    _fields_ = [(side, ctypes.c_long) for side in ("left", "top", "right", "bottom")]
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", ctypes.c_ulong)]
 
 
 def _own(*more: str) -> str:
@@ -49,6 +61,56 @@ def adb_places() -> list[str]:
     local = os.environ.get("LOCALAPPDATA") or os.path.expanduser(r"~\AppData\Local")
     return [os.path.join(data_dir(), "handset", "platform-tools", "adb.exe"),
             os.path.join(local, "Android", "Sdk", "platform-tools", "adb.exe")]
+
+
+def desk(width: int, height: int) -> tuple[int, int]:
+    """A monitor's size without the taskbar, as high on the others as on the main one."""
+    user = ctypes.windll.user32
+    work = RECT()
+    if not user.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(work), 0):
+        return width, height
+    scale = (user.GetDpiForSystem() or 96) / 96
+    return (width - round((user.GetSystemMetrics(0) - (work.right - work.left)) / scale),
+            height - round((user.GetSystemMetrics(1) - (work.bottom - work.top)) / scale))
+
+
+def inside(window: tuple[int, int, int, int], work: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Where a window goes (its left and top) to be within the work area, nearest where it is; its
+    top left corner there if it's too big (both as left, top, right, bottom)."""
+    left, top, right, bottom = window
+    return (max(work[0], min(left, work[2] - (right - left))), max(work[1], min(top, work[3] - (bottom - top))))
+
+
+_settled: set[int] = set()  # the windows already placed: from then on they're where the person puts them
+
+
+def settle():
+    """Windows opens a window a step down from the last, though its end may be under the taskbar:
+    each new one of Handset's is moved to where all of it shows."""
+    user = ctypes.windll.user32
+    user.MonitorFromWindow.restype = ctypes.c_void_p
+    there = []
+
+    def each(handle, _):
+        there.append(handle)
+        return True
+
+    kind = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    user.EnumThreadWindows(ctypes.windll.kernel32.GetCurrentThreadId(), kind(each), None)
+    _settled.intersection_update(there)
+    for handle in there:
+        window, about = RECT(), MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        if handle in _settled or not user.IsWindowVisible(ctypes.c_void_p(handle)) \
+                or user.GetWindow(ctypes.c_void_p(handle), GW_OWNER) \
+                or not user.GetWindowRect(ctypes.c_void_p(handle), ctypes.byref(window)) \
+                or not user.GetMonitorInfoW(ctypes.c_void_p(user.MonitorFromWindow(ctypes.c_void_p(handle), 2)),
+                                            ctypes.byref(about)):
+            continue
+        _settled.add(handle)
+        now = (window.left, window.top, window.right, window.bottom)
+        left, top = inside(now, (about.rcWork.left, about.rcWork.top, about.rcWork.right, about.rcWork.bottom))
+        if (left, top) != now[:2]:
+            user.SetWindowPos(ctypes.c_void_p(handle), None, left, top, 0, 0, SWP_MOVE_ONLY)
 
 
 def file_name(name: str) -> str:

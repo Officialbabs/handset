@@ -11,10 +11,11 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from handset import adbwifi, android
+from handset import adbwifi, android, system
 from handset.adbwifi import WifiReconnect, serial_of
 from handset.appsync import AppSync
 from handset.service import CABLE_ONLY, DISCONNECTED
+from tests import stand_in
 
 HERE = os.path.dirname(__file__)
 
@@ -42,7 +43,7 @@ class ReconnectTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = {k: os.environ.get(k) for k in ("HANDSET_ADB", "FAKEADB_DIR", "XDG_CACHE_HOME")}
-        os.environ["HANDSET_ADB"] = os.path.join(HERE, "fakeadb.py")
+        os.environ["HANDSET_ADB"] = stand_in("fakeadb.py")
         os.environ["FAKEADB_DIR"] = self.tmp.name
         os.environ["XDG_CACHE_HOME"] = os.path.join(self.tmp.name, "cache")
         self.wanted: set[str] = set()
@@ -131,6 +132,7 @@ class ReconnectTest(unittest.TestCase):
 
 
 class ServerTest(unittest.TestCase):
+    @unittest.skipUnless(system.NAME == "Linux", "systemd's")
     def test_adbs_server_started_in_a_scope_of_its_own(self):
         ran = []
         with mock.patch.dict(os.environ, {"HANDSET_ADB": ""}), \

@@ -91,11 +91,15 @@ class App(Adw.Application):
         from . import look
 
         look.load()  # one stylesheet for every window
+        if system.NAME == "Windows":  # once each window has its place there: one that shows it whole
+            self.connect("window-added", lambda _app, window: window.connect(
+                "map", lambda _window: GLib.timeout_add(80, lambda: system.settle() or GLib.SOURCE_REMOVE)))
         from .appsync import start_if_needed
         from .clipboard import ClipboardSync
         from .scope import move_to_own_scope
 
-        move_to_own_scope()  # counted as Handset, whichever phone app's entry started it
+        if system.NAME == "Linux":
+            move_to_own_scope()  # counted as Handset, whichever phone app's entry started it
 
         self.clipboard = ClipboardSync(self)
         from .sound import SoundSwitch

@@ -96,6 +96,18 @@ class WindowsTest(unittest.TestCase):
             self.assertEqual(self.windows.file_name(name), kept)
             self.assertEqual(ALL[0].file_name(name), name)
 
+    def test_a_window_is_put_where_all_of_it_shows(self):
+        work = (0, 0, 1280, 672)
+        for window, place in (((200, 60, 500, 660), (200, 60)),    # it shows: left where it is
+                              ((200, 60, 500, 700), (200, 32)),    # its end under the taskbar
+                              ((1200, 60, 1500, 660), (980, 60)),  # off the side
+                              ((10, 30, 400, 900), (10, 0))):      # too tall: its top shows
+            self.assertEqual(self.windows.inside(window, work), place)
+
+    def test_linux_keeps_the_whole_monitor(self):
+        for name in ("Linux", "macOS"):
+            self.assertEqual(next(s for s in ALL if s.NAME == name).desk(1920, 1080), (1920, 1080))
+
     def test_tools_open_no_console(self):
         started = []
 

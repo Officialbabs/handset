@@ -5,7 +5,7 @@
    rows 52 and 68. */
 
 /* ---- Text ---- */
-window, dialog { font-family: "Ada Sans", "Noto Sans", sans-serif; font-size: 14px; font-variation-settings: "opsz" 14; }
+window, dialog { font-family: "Ada Sans", %SANS%, sans-serif; font-size: 14px; font-variation-settings: "opsz" 14; }
 label.ada-title { font-size: 28px; font-weight: %STRONG%; font-variation-settings: "opsz" 28; color: var(--ada-ink); }
 label.ada-subtext { font-size: 14px; color: var(--ada-sub); }
 label.ada-bar-title { font-size: 18px; font-weight: %STRONG%; font-variation-settings: "opsz" 18; opacity: 0;

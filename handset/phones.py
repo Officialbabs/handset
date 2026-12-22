@@ -260,9 +260,18 @@ BLUETOOTH = {"connected": ("bluetooth-active-symbolic", "Connected over Bluetoot
              "paired": ("bluetooth-disconnected-symbolic", "Paired, not connected over Bluetooth now")}
 
 
+def height() -> int:
+    """How tall the window opens: no taller than its desktop, where that isn't seen to (Windows)."""
+    monitors = Gdk.Display.get_default().get_monitors() if system.NAME == "Windows" else None
+    if not monitors or not monitors.get_n_items():
+        return 700
+    geometry = monitors.get_item(0).get_geometry()
+    return min(700, system.desk(geometry.width, geometry.height)[1])
+
+
 class PhonesWindow(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Handset", default_width=520, default_height=700)
+        super().__init__(application=app, title="Handset", default_width=520, default_height=height())
         self.set_size_request(360, 400)
         self.settings = app.settings
         self.own = not has_service()

@@ -32,8 +32,21 @@ VIAddVersionKey LegalCopyright "GNU General Public License 3 or later"
 !insertmacro MUI_LANGUAGE English
 
 ; A Handset that's open holds its own file: it has to be closed first (silent: the installer stops).
+; GLib's session bus (gdbus.exe), which it started, ends by itself a few seconds after it.
 !macro CLOSED un
 Function ${un}Closed
+  StrCpy $1 0
+  bus:
+  IfFileExists "$INSTDIR\_internal\gdbus.exe" 0 again
+  ClearErrors
+  FileOpen $0 "$INSTDIR\_internal\gdbus.exe" a
+  IfErrors 0 gone
+  IntOp $1 $1 + 1
+  IntCmp $1 24 again ; twelve seconds: Handset's open, then
+  Sleep 500
+  Goto bus
+  gone:
+  FileClose $0
   again:
   IfFileExists "$INSTDIR\Handset.exe" 0 done
   ClearErrors

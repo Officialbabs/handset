@@ -3,9 +3,9 @@ shortcuts. What Handset can't do here yet isn't in HAS, and its window doesn't o
 
 import os
 
-from .linux import file_name, lock, usbmuxd  # the same calls, and the same iPhone service, at the same place
+from .linux import desk, file_name, lock, settle, usbmuxd  # the same calls, and the same iPhone service, at the same place
 
-__all__ = ["file_name", "lock", "usbmuxd"]
+__all__ = ["desk", "file_name", "lock", "settle", "usbmuxd"]
 
 NAME = "macOS"
 HAS = frozenset()
@@ -16,6 +16,7 @@ DECODERS = {"h264": ("vtdec_hw", "vtdec", "avdec_h264"),
 WHOLE_PICTURES = True
 CLIPBOARD_ANYTIME = True
 WINDOW_BUTTONS_FIRST = True
+SANS = '".AppleSystemUIFont"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = "macosx"
 
 FOLDER = "Handset"  # its own in each of Library's

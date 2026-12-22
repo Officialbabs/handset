@@ -3,7 +3,6 @@ decoder gives (three planes from software, luma and interleaved chroma from GPUs
 
 import os
 import struct
-import subprocess
 import threading
 import time
 import unittest
@@ -16,10 +15,27 @@ from gi.repository import Gdk, GLib, Gst, Gtk  # noqa: E402
 # GPU frames reach GTK through its display: there's one only where GTK can start.
 DISPLAY = Gtk.init_check()
 
-# GStreamer's colour bars, as H.264.
+# GStreamer's colour bars, as H.264, by whichever encoder is here.
 BARS = ("videotestsrc num-buffers=60 pattern=smpte ! video/x-raw,width=720,height=480,framerate=30/1 ! "
-        "videoconvert ! openh264enc ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream ! "
-        "fdsink fd=1")
+        "videoconvert ! {} ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream ! "
+        "appsink name=out sync=false")
+ENCODERS = ("openh264enc", "x264enc", "vtenc_h264")
+
+
+def bars(decoder):
+    """The colour bars, into `decoder` as they're made: the pipeline making them, to stop."""
+    encoder = next(name for name in ENCODERS if Gst.ElementFactory.find(name))
+    pipeline = Gst.parse_launch(BARS.format(encoder))
+    out = pipeline.get_by_name("out")
+    pipeline.set_state(Gst.State.PLAYING)
+
+    def feed():
+        while sample := out.emit("pull-sample"):
+            buffer = sample.get_buffer()
+            decoder.push(buffer.extract_dup(0, buffer.get_size()))
+
+    threading.Thread(target=feed, daemon=True).start()
+    return pipeline
 
 
 def decode(formats, gpu_frames=False):
@@ -34,20 +50,13 @@ def decode(formats, gpu_frames=False):
 
     decoder = Decoder("h264", show, formats=formats, gpu_frames=gpu_frames)
     decoder.start()
-    encoder = subprocess.Popen(["gst-launch-1.0", "-q"] + BARS.split(), stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL)
-
-    def feed():
-        while chunk := encoder.stdout.read1(65536):
-            decoder.push(chunk)
-
-    threading.Thread(target=feed, daemon=True).start()
+    encoder = bars(decoder)
     end = time.monotonic() + 15
     while len(frames) < 3 and time.monotonic() < end:
         GLib.MainContext.default().iteration(False)
         time.sleep(0.005)
     decoder.stop()
-    encoder.kill()
+    encoder.set_state(Gst.State.NULL)
     return shown[-1]
 
 
@@ -96,7 +105,7 @@ class ColoursTest(unittest.TestCase):
         self.assertEqual(texture.get_format(), Gdk.MemoryFormat.G8_B8R8_420)
         self.check_bars(texture)
 
-    @unittest.skipUnless(hardware("h264") and DISPLAY, "no GPU decoder, or no display, here")
+    @unittest.skipUnless((decoding.decoder("h264") or "").startswith("va") and DISPLAY, "no GPU decoder, or no display, here")
     def test_frames_left_in_the_gpus_memory(self):
         texture = decode(("NV12",), gpu_frames=True)
         self.assertIsInstance(texture, Gdk.DmabufTexture)
@@ -153,16 +162,13 @@ class ColoursTest(unittest.TestCase):
         decoder.native = (720, 480)
         decoder.show_at(180, 120)
         decoder.start()
-        encoder = subprocess.Popen(["gst-launch-1.0", "-q"] + BARS.split(), stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL)
-        threading.Thread(target=lambda: [decoder.push(c) for c in iter(lambda: encoder.stdout.read1(65536), b"")],
-                         daemon=True).start()
+        encoder = bars(decoder)
         end = time.monotonic() + 10
         while not (shown and shown[-1].get_width() == 360) and time.monotonic() < end:
             GLib.MainContext.default().iteration(False)
             time.sleep(0.005)
         decoder.stop()
-        encoder.kill()
+        encoder.set_state(Gst.State.NULL)
         self.assertEqual((shown[-1].get_width(), shown[-1].get_height()), (360, 240))
 
     def test_hardware_is_a_yes_or_no(self):
@@ -280,7 +286,8 @@ class GivingUpTest(unittest.TestCase):
     def test_the_next_decoder_takes_over(self):
         # The first gets a stream it can't make a picture of, standing in for a decoder with no
         # working graphics card behind it.
-        with mock.patch.dict(decoding.DECODERS, {"h264": ("avdec_h264", "openh264dec")}), \
+        other = next(name for name in ("openh264dec", "vtdec") if Gst.ElementFactory.find(name))
+        with mock.patch.dict(decoding.DECODERS, {"h264": ("avdec_h264", other)}), \
                 mock.patch.object(decoding, "GIVES_UP", ("avdec_h264",)), \
                 mock.patch.object(decoding, "GIVE_UP_AFTER", 20):
             shown, afresh = [], []
@@ -292,12 +299,12 @@ class GivingUpTest(unittest.TestCase):
             for packet in packets[2:30]:  # without their headers, no picture
                 decoder.push(packet)
             self.assertTrue(until(lambda: afresh))  # the phone's asked to start its video again
-            self.assertEqual(decoder.name, "openh264dec")
+            self.assertEqual(decoder.name, other)
             self.assertEqual(shown, [])
             for packet in packets[:30]:
                 decoder.push(packet)
             self.assertTrue(until(lambda: shown))
-            self.assertEqual(decoding.decoder("h264"), "openh264dec")  # and for the next stream too
+            self.assertEqual(decoding.decoder("h264"), other)  # and for the next stream too
 
     def test_the_last_one_is_never_left_out(self):
         decoding._given_up.update(("vtdec_hw", "avdec_h264"))

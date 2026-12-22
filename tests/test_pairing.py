@@ -10,9 +10,10 @@ import unittest
 
 from gi.repository import GLib
 
-from handset import pairing, phones
+from handset import pairing, phones, system
 from handset.pairing import (AndroidWifi, IPhoneStep, ddi_folder, fetch_ddi, paired, parse_address, wifi_address,
                              wifi_by_cable)
+from tests import stand_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -31,7 +32,7 @@ class Temporary(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = {k: os.environ.get(k) for k in self.keys}
-        os.environ["HANDSET_ADB"] = os.path.join(HERE, "fakeadb.py")
+        os.environ["HANDSET_ADB"] = stand_in("fakeadb.py")
         for key in ("FAKEADB_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "FAKEIOS_DIR"):
             os.environ[key] = self.tmp.name
 
@@ -135,6 +136,7 @@ class DiskImageTest(Temporary):
             pairing.DDI_SHA256.update(saved)
 
 
+@unittest.skipUnless("iphone" in system.HAS, "no iPhones here")
 class IPhoneStepTest(Temporary):
     def run_step(self, step, extra=()):
         events = []

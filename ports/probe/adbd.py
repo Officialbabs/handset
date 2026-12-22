@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION, MOST = 0x01000001, 256 * 1024
@@ -44,6 +45,7 @@ class Stream:
         self.closed = False
         self.sending = threading.Lock()
         self.came, self.news = b"", threading.Condition()
+        self.pieces, self.bytes, self.waited, self.sent_at = 0, 0, 0.0, None
 
     def write(self, data):
         with self.sending:
@@ -52,6 +54,7 @@ class Stream:
                 if self.closed:
                     raise ConnectionError
                 self.ready.clear()
+                self.pieces, self.bytes, self.sent_at = self.pieces + 1, self.bytes + len(data), time.monotonic()
                 self.link.send(b"WRTE", self.number, self.other, data[at:at + MOST])
 
     def take(self, data):
@@ -108,6 +111,8 @@ class Link:
                 stream = self.streams[count] = Stream(self, count, one)
                 threading.Thread(target=self.serve, args=(stream, data.rstrip(b"\0").decode()), daemon=True).start()
             elif command == b"OKAY" and stream:
+                if stream.sent_at:
+                    stream.waited += time.monotonic() - stream.sent_at
                 stream.ready.set()
             elif command == b"WRTE" and stream:
                 stream.take(data)
@@ -210,6 +215,9 @@ def abstract(stream, name):
     try:
         while data := sock.recv(65536):
             stream.write(data)
+            if stream.pieces % 60 == 0:  # how long adb takes with each piece of the phone's screen
+                with open(folder("adb-took.txt"), "w") as file:
+                    file.write(f"{stream.waited / stream.pieces * 1000:.1f} ms a piece of {stream.bytes // stream.pieces} bytes")
     except (ConnectionError, OSError):
         pass
     sock.close()

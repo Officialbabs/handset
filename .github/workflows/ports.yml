@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: GTK, libadwaita, GStreamer
         run: |
-          brew install gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme
+          brew install --quiet gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme
           echo "PY=$(brew --prefix)/bin/$(basename "$(ls "$(brew --prefix)"/opt/pygobject3/lib | grep -E '^python3' | sort -V | tail -1)")" >> "$GITHUB_ENV"
       - name: Handset's shared tests
         run: '"$PY" ports/probe/suite.py'
@@ -75,6 +75,7 @@ jobs:
           mkdir -p ~/Applications && cp -R /tmp/handset-dmg/Handset.app ~/Applications/ && hdiutil detach -quiet /tmp/handset-dmg
           codesign --verify --deep --strict ~/Applications/Handset.app && echo "signed whole"
           cp -R "$ANDROID_HOME/platform-tools" tools
+          mv ~/Library/Android ~/Library/Android.away  # Handset would find Android Studio's there, and ask for none
           prefix=$(brew --prefix); sudo mv "$prefix" "$prefix.away"
           "$(which python3)" ports/probe/packaged.py ~/Applications/Handset.app/Contents/MacOS/Handset seen --adb tools
       - uses: actions/upload-artifact@v4
@@ -154,8 +155,11 @@ jobs:
           $worked = $LASTEXITCODE
           Copy-Item "$place\uninstall.exe" .
           Start-Process .\uninstall.exe "/S _?=$place" -Wait
-          "left after uninstalling: " + ((Get-ChildItem $place -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 5).Name -join ", ")
-          if (Test-Path "$place\Handset.exe") { "it's still there"; exit 1 }
+          if (Test-Path "$place") {
+            "left after uninstalling: " + ((Get-ChildItem $place -Recurse -ErrorAction SilentlyContinue | Select-Object -First 5).Name -join ", ")
+            exit 1
+          }
+          "nothing left after uninstalling"
           exit $worked
       - uses: actions/upload-artifact@v4
         if: always()

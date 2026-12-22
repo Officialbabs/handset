@@ -259,10 +259,11 @@ def keep_server(binary: str):
         pass
     if system.NAME != "Linux":
         # On its own first, its words nowhere: a server started by a call whose words are read keeps
-        # hold of where they go, and on Windows the reading would never end.
+        # hold of where they go, and on Windows the reading would never end; and from a folder of
+        # nobody's, as it holds on to that too (Handset's own couldn't be taken off).
         try:
             subprocess.run([binary, "start-server"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=30)
+                           stderr=subprocess.DEVNULL, timeout=30, cwd=os.path.expanduser("~"))
         except (OSError, subprocess.SubprocessError) as error:
             debug("adb's server didn't start:", error)
         return

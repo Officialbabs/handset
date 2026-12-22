@@ -4,13 +4,14 @@ stand-in windows and links, never the desktop's own clipboard."""
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import gi
 
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf  # noqa: E402
 
-from handset import clipboard  # noqa: E402
+from handset import clipboard, system  # noqa: E402
 from handset.clipboard import ClipboardSync, image_digest  # noqa: E402
 
 
@@ -112,6 +113,7 @@ class ClipboardSyncTest(unittest.TestCase):
         self.window.comes_forward()  # the same text: not again
         self.assertEqual(self.links["PIXEL"].sent, ["on the computer"])
 
+    @mock.patch.object(system, "CLIPBOARD_ANYTIME", False)
     def test_copied_on_a_phone_waits_for_a_window_to_come_forward(self):
         self.links["PIXEL"].on_text("on the phone")
         self.assertEqual(self.sync.clipboard.text, "on the computer")  # not in front: it can't be set yet
@@ -119,6 +121,13 @@ class ClipboardSyncTest(unittest.TestCase):
         self.window.comes_forward()
         self.assertEqual(self.sync.clipboard.text, "on the phone")
         self.assertEqual(self.links["PIXEL"].sent, [])  # its own: not sent back
+
+    @mock.patch.object(system, "CLIPBOARD_ANYTIME", True)
+    def test_copied_on_a_phone_where_any_program_may_set_it(self):
+        self.links["PIXEL"].on_text("on the phone")
+        self.assertEqual(self.sync.clipboard.text, "on the phone")
+        self.window.comes_forward()
+        self.assertEqual(self.links["PIXEL"].sent, [])  # not sent back to the phone it came from
 
     def test_copied_on_a_phone_while_a_window_is_in_front(self):
         self.window.active = True
@@ -177,6 +186,7 @@ class ClipboardSyncTest(unittest.TestCase):
         with open(picture, "rb") as file:
             self.assertEqual(self.copied_out[-1], (file.read(), "image/png"))
 
+    @unittest.skipUnless(system.NAME == "Linux", "Wayland's")
     def test_wl_copy(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

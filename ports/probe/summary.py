@@ -9,7 +9,7 @@ import sys
 KEYS = ("gtk", "renderer", "opengl", "surface", "monitor", "decoder", "adb", "first pictures after", "decoded a second", "shown a second",
         "painted a second", "drawing ms, middle", "frame made",
         "decode ms, middle", "decode ms, 95 of 100", "cpu percent of one core", "live touch",
-        "the phone heard", "apps listed", "a file there and back", "an app's window")
+        "the phone heard", "the phone sent", "adb took", "apps listed", "a file there and back", "an app's window")
 args = sys.argv[1:]
 must = args[args.index("--must") + 1] if "--must" in args else None
 folders = args[:args.index("--must")] if must else args

@@ -14,6 +14,7 @@ DECODERS = {"h264": ("vah264dec", "avdec_h264", "openh264dec"),
 WHOLE_PICTURES = False
 CLIPBOARD_ANYTIME = False  # Wayland lets only the window in front (clipboard.wl_copy goes round it)
 WINDOW_BUTTONS_FIRST = False
+SANS = '"Noto Sans"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = None
 
 
@@ -35,6 +36,14 @@ def runtime_dir() -> str:
 
 def adb_places() -> list[str]:
     return []
+
+
+def desk(width: int, height: int) -> tuple[int, int]:
+    return width, height
+
+
+def settle():
+    pass
 
 
 def file_name(name: str) -> str:
