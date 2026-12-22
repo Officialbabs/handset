@@ -231,8 +231,11 @@ async fn wifi(udid: &str, out: &str) -> Fallible<()> {
     }
     // Only this person may read it: it lets its holder reach the phone.
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(out)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)] // on Windows the person's own folders are only theirs already
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(out)?;
     file.write_all(&pairing.to_bytes())?;
     tell("done", "Paired for Wi-Fi: it works without the cable on the same Wi-Fi");
     Ok(())

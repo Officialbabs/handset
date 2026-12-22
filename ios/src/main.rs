@@ -1462,6 +1462,21 @@ async fn over_wifi(ip: IpAddr, port: u16, pairing: &str) -> Fallible<Reached> {
     Ok((adapter, handshake))
 }
 
+/// Handset (or the system) asking the helper to end, beyond closing its input: SIGTERM. Windows
+/// has no such word: there the input's end is the only one.
+#[cfg(unix)]
+fn told_to_end() -> std::io::Result<impl Future<Output = ()>> {
+    let mut asked = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    Ok(async move {
+        asked.recv().await;
+    })
+}
+
+#[cfg(not(unix))]
+fn told_to_end() -> std::io::Result<impl Future<Output = ()>> {
+    Ok(std::future::pending())
+}
+
 async fn stream_screen(
     options: Options,
     way: &str,
@@ -1565,7 +1580,8 @@ async fn stream_screen(
     let mut losses = Losses::default();
     let mut awaiting: Option<Instant> = None; // since when a keyframe is awaited, after a loss
     let mut asked = Instant::now(); // when one was last asked for
-    let mut ended = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let ended = told_to_end()?;
+    tokio::pin!(ended);
     loop {
         tokio::select! {
             packet = video.recv() => {
@@ -1651,7 +1667,7 @@ async fn stream_screen(
                 }
             }
             _ = closed.recv() => break,
-            _ = ended.recv() => break,
+            _ = &mut ended => break,
         }
     }
     // Ended: this helper's streams end with it, or the phone goes on capturing its sound and
