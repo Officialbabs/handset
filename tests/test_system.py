@@ -111,6 +111,16 @@ class WindowsTest(unittest.TestCase):
         for name in ("Linux", "macOS"):
             self.assertEqual(next(s for s in ALL if s.NAME == name).desk(1920, 1080), (1920, 1080))
 
+    def test_a_mac_with_no_graphics_chip_draws_without_opengl(self):
+        mac = next(s for s in ALL if s.NAME == "macOS")
+        for chip, chosen, drawn in ((True, None, None), (False, None, "cairo"), (False, "gl", "gl")):
+            with mock.patch.dict(os.environ), mock.patch.object(mac, "opengl_by_chip", lambda: chip):
+                os.environ.pop("GSK_RENDERER", None)
+                if chosen:
+                    os.environ["GSK_RENDERER"] = chosen
+                mac.prepare()
+                self.assertEqual(os.environ.get("GSK_RENDERER"), drawn)
+
     def test_tools_open_no_console(self):
         started = []
 

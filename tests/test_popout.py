@@ -8,6 +8,7 @@ import unittest
 
 from gi.repository import GLib
 
+from handset import system
 from handset.android import adb_command
 from handset.popout import RootTask, TaskWatch, parse_event, parse_tasks, to_part
 
@@ -102,7 +103,8 @@ class WatchTest(unittest.TestCase):
     def test_another_app_comes_out_and_its_window_closes_with_it(self):
         self.write("tasks", task(10, 7, "org.example.chat"))
         self.watch.watch(7, "org.example.chat")
-        spin(lambda: False, 0.5)  # the watch's start: nothing to do
+        # The watch's start: nothing to do (tools start slowly on Windows).
+        spin(lambda: False, 0.5 if system.NAME == "Linux" else 3)
         self.assertEqual(self.parted, [])
         # A link in the chat opened the video app, on the chat's display.
         self.write("tasks", task(11, 7, "org.example.video") + task(10, 7, "org.example.chat"))

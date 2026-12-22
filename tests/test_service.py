@@ -2,13 +2,14 @@
 
 import dataclasses
 import os
+import socket
 import tempfile
 import time
 import unittest
 
 from gi.repository import GLib
 
-from handset import service
+from handset import service, system
 from handset.service import Phone, Watch, ada_line, phones_in, state_of, status_line
 from tests.fakeservice import FakeService, phone
 
@@ -42,7 +43,8 @@ class SocketPathTest(unittest.TestCase):
         os.environ["XDG_RUNTIME_DIR"] = "/run/user/7"
         self.assertEqual(service.socket_path(), "/run/user/7/ada/phones.sock")
         del os.environ["XDG_RUNTIME_DIR"]
-        self.assertEqual(service.socket_path(), f"/tmp/ada-{os.getuid()}/ada/phones.sock")
+        if system.NAME == "Linux":
+            self.assertEqual(service.socket_path(), f"/tmp/ada-{os.getuid()}/ada/phones.sock")
 
 
 class StateTest(unittest.TestCase):
@@ -79,6 +81,7 @@ class StateTest(unittest.TestCase):
         self.assertEqual(iphone.platform, "ios")
 
 
+@unittest.skipUnless(hasattr(socket, "AF_UNIX"), "no such sockets here")
 class WatchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

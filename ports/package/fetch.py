@@ -24,13 +24,16 @@ def main(folder: str) -> str:
     version, address, checksum = pinned()
     path = os.path.join(folder, f"scrcpy-server-v{version}")
     os.makedirs(folder, exist_ok=True)
-    if not os.path.exists(path):
+    if os.path.exists(path):
+        with open(path, "rb") as file:
+            data = file.read()
+    else:
         with urllib.request.urlopen(address, timeout=60) as reply:
             data = reply.read()
-        if hashlib.sha256(data).hexdigest() != checksum:
-            sys.exit("scrcpy's server isn't the one install.sh names")
-        with open(path, "wb") as file:
-            file.write(data)
+    if hashlib.sha256(data).hexdigest() != checksum:
+        sys.exit("scrcpy's server isn't the one install.sh names")
+    with open(path, "wb") as file:
+        file.write(data)
     print(path)
     return path
 

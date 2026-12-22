@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SHARED = ("adbtool", "adbwifi", "body", "choose", "clipboard", "closing", "covers", "decoder", "discover", "finder",
-          "gestures", "keys", "look", "pairing", "phones_window", "popout", "screenoff", "scrolling", "service", "sound",
+          "gestures", "keys", "look", "package", "pairing", "phones_window", "popout", "screenoff", "scrolling", "service", "sound",
           "sps", "system", "window_shape")
 MOST_S = 150
 

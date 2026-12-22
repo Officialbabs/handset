@@ -46,6 +46,7 @@ def keep_words():
 
 def check(path: str):
     import json
+    import locale
     import platform
 
     import gi
@@ -59,6 +60,7 @@ def check(path: str):
 
     Gst.init(None)
     found = {"handset": VERSION, "system": platform.platform(), "machine": platform.machine(),
+             "text": locale.getpreferredencoding(False).lower(),
              "gtk": f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}",
              "libadwaita": Adw.VERSION_S, "gstreamer": Gst.version_string(),
              "decoders": {codec: [n for n in names if Gst.ElementFactory.find(n)] for codec, names in decoder.DECODERS.items()},

@@ -86,6 +86,8 @@ jobs:
     if: contains(inputs.only, 'windows')
     runs-on: windows-2025
     timeout-minutes: 18
+    env:
+      PYTHONUTF8: "1"  # as the package has it
     defaults:
       run:
         shell: msys2 {0}

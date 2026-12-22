@@ -32,9 +32,19 @@ packages `.github/workflows/ports.yml` lists:
 sh ports/package/package.sh PYTHON     # dist/Handset-VERSION.dmg or dist/Handset-VERSION-Setup.exe
 ```
 
-The macOS package opens on the macOS it was built on, or later. Neither is signed by a known
-developer: macOS asks for System Settings › Privacy & Security › Open Anyway, and Windows for More
-info › Run anyway.
+The macOS package is for the chip it was built on (the workflow's: Apple's own, not Intel) and opens
+on the macOS it was built on (15), or later; the Windows one is for 64-bit Intel and AMD computers.
+Neither is signed by a known developer: macOS asks for System Settings › Privacy & Security › Open
+Anyway, and Windows for More info › Run anyway.
+
+## Before a release
+
+- A person tries it with a phone, on a Mac and on a Windows PC with a graphics card: none of that has
+  been done. Touch, a touchpad, sound, a dense screen and the graphics card's decoder are what the
+  test machines haven't got.
+- The packages carry GPL parts (FFmpeg with x264 and x265 among them), so the release says where their
+  source is, beside Handset's own.
+- Signing, if it's wanted.
 
 ## Testing
 

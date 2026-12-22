@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-KEYS = ("gtk", "renderer", "opengl", "surface", "monitor", "decoder", "adb", "first pictures after", "decoded a second", "shown a second",
+KEYS = ("gtk", "renderer", "opengl", "surface", "monitor", "decoder", "adb", "first pictures after", "came a second", "came right after another", "decoded a second", "shown a second",
         "painted a second", "drawing ms, middle", "frame made",
         "decode ms, middle", "decode ms, 95 of 100", "cpu percent of one core", "live touch",
         "the phone heard", "the phone sent", "adb took", "apps listed", "a file there and back", "an app's window")

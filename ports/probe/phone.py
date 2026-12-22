@@ -52,18 +52,21 @@ def scrcpy(command):
         print(f"[server] INFO: New display: 1080x2400/425 (id={fakeadb.new_display()})", flush=True)
     video.sendall(struct.pack(">III", 0x80000000, *fakeadb.NATURAL))
     due = began = time.monotonic()
-    sent = 0
+    sent = pairs = 0
+    last = 0.0
     try:
         while True:
             for flags, data in recorded:
+                now, before = time.monotonic(), last
                 video.sendall(struct.pack(">QI", flags, len(data)) + data)
                 if flags == CONFIG:
                     continue
                 due += 1 / 60
-                sent += 1
+                sent, last = sent + 1, now
+                pairs += now - before < 0.004
                 if sent % 60 == 0:
                     with open(os.path.join(fakeadb.HERE, "phone-sent.txt"), "w") as file:
-                        file.write(f"{sent / (time.monotonic() - began):.1f} a second")
+                        file.write(f"{sent / (time.monotonic() - began):.1f} a second, {100 * pairs // sent}% right after another")
                 time.sleep(max(0, due - time.monotonic()))
     except OSError:
         return 0

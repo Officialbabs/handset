@@ -1,6 +1,7 @@
 """macOS: a person's Library, the graphics chip's video decoder through VideoToolbox, Command for
 shortcuts. What Handset can't do here yet isn't in HAS, and its window doesn't offer it."""
 
+import ctypes
 import os
 
 from .linux import desk, file_name, lock, settle, usbmuxd  # the same calls, and the same iPhone service, at the same place
@@ -73,4 +74,23 @@ def said(keys: str) -> str:
 
 
 def prepare():
-    pass
+    """GTK draws through OpenGL here, which every Mac's graphics chip does. A virtual Mac without one
+    has Apple's software in its place, and that takes half a minute over a first window: there GTK
+    draws without OpenGL (and decoder.py's frames come ready for it)."""
+    if "GSK_RENDERER" not in os.environ and not opengl_by_chip():
+        os.environ["GSK_RENDERER"] = "cairo"
+
+
+def opengl_by_chip() -> bool:
+    """Whether a graphics chip draws what's asked of OpenGL (also when that can't be asked)."""
+    try:
+        library = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+        wanted = (ctypes.c_int * 4)(73, 99, 0x3200, 0)  # kCGLPFAAccelerated, kCGLPFAOpenGLProfile: 3.2 core
+        found, count = ctypes.c_void_p(), ctypes.c_int()
+        if library.CGLChoosePixelFormat(wanted, ctypes.byref(found), ctypes.byref(count)):
+            return True
+        if found:
+            library.CGLDestroyPixelFormat(found)
+        return bool(found)
+    except (OSError, AttributeError):
+        return True

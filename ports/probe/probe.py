@@ -142,6 +142,9 @@ def start_measured(self):
 
 measured = []
 decoder.Decoder.start = start_measured
+came = []  # when each packet came to the decoder
+push = decoder.Decoder.push
+decoder.Decoder.push = lambda self, data: came.append(time.monotonic()) or push(self, data)
 from handset.__main__ import App  # noqa: E402
 
 app = App()
@@ -283,6 +286,7 @@ def counted(window):
     device = measured[-1]
     lateness.clear()
     painting.clear()
+    came.clear()
     from_frames, from_decoded, from_painted = window.frames_seen, device.decoded, painted[0]
     cpu, at = time.process_time(), time.monotonic()
 
@@ -294,6 +298,8 @@ def counted(window):
         report["shown a second"] = round((window.frames_seen - from_frames) / took, 1)
         report["painted a second"] = round((painted[0] - from_painted) / took, 1)
         report["cpu percent of one core"] = round(100 * (time.process_time() - cpu) / took, 1)
+        report["came a second"] = round(len(came) / took, 1)
+        report["came right after another"] = f"{100 * sum(b - a < 0.004 for a, b in zip(came, came[1:])) // max(1, len(came))}%"
         if painting:
             drawn = sorted(painting)
             report["drawing ms, middle"] = round(drawn[len(drawn) // 2], 1)

@@ -125,6 +125,7 @@ def stop(process):
 
 
 def main():
+    sys.stdout.reconfigure(errors="backslashreplace")
     adb_name = "adb.exe" if WINDOWS else "adb"
     # What it finds itself to have in it.
     path = os.path.join(OUT, "check.json")
@@ -135,6 +136,8 @@ def main():
         step("what it has:", json.dumps(report["check"], ensure_ascii=False))
         if code:
             report["errors"].append(f"--check ended with {code}")
+        if report["check"].get("text") != "utf-8":  # a phone's own words would come out garbled
+            report["errors"].append(f"it reads text as {report['check'].get('text')}")
         if "couldn't" in report["check"]["Google's adb"]:
             report["errors"].append(report["check"]["Google's adb"])
     except (OSError, ValueError, subprocess.SubprocessError) as error:

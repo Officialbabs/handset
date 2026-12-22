@@ -39,7 +39,8 @@ a = Analysis(
                  "gstreamer": {"include_plugins": PLUGINS}},
     excludes=["tkinter", "gi.repository.GdkWayland"],
 )
-exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Handset", console=False,
+# What the phone and its tools say is UTF-8; Windows' Python would take it for the computer's old alphabet.
+exe = EXE(PYZ(a.pure), a.scripts, [("X utf8", None, "OPTION")], exclude_binaries=True, name="Handset", console=False,
           icon=os.path.join(PARTS, "handset.icns" if MAC else "handset.ico"))
 collected = COLLECT(exe, a.binaries, a.datas, name="Handset")
 if MAC:
