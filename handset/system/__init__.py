@@ -7,6 +7,8 @@ which system it's on.
   DECODERS          GStreamer's video decoders to try, best first, for each codec
   WHOLE_PICTURES    whether decoders are told each packet is one whole picture, in order
   CLIPBOARD_ANYTIME whether a program may set the clipboard while another is in front
+  WINDOW_BUTTONS_FIRST
+                    whether close, minimize and maximize are at a window's start, close first
   ADB_FROM_GOOGLE   Google's name for this system in its list of tools, where Handset can fetch adb
                     itself (None: adb is a package of the system's)
   config_dir(), data_dir(), cache_dir(), runtime_dir()
@@ -33,14 +35,18 @@ PARTS = frozenset({"notifications", "background", "auto_pause", "launchers", "fi
                    "bluetooth", "webcam"})
 
 if sys.platform == "darwin":
-    from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, adb_places,
-                      cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
+    from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, WINDOW_BUTTONS_FIRST,
+                      adb_places, cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir,
+                      said, shortcut, usbmuxd)
 elif sys.platform == "win32":
-    from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, adb_places,
-                          cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
+    from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES,
+                          WINDOW_BUTTONS_FIRST, adb_places, cache_dir, config_dir, data_dir, file_name, lock, missing,
+                          prepare, runtime_dir, said, shortcut, usbmuxd)
 else:
-    from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, adb_places,
-                        cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
+    from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, WINDOW_BUTTONS_FIRST,
+                        adb_places, cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir,
+                        said, shortcut, usbmuxd)
 
-__all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "HAS", "NAME", "PARTS", "WHOLE_PICTURES", "adb_places",
-           "cache_dir", "config_dir", "data_dir", "file_name", "lock", "missing", "prepare", "runtime_dir", "said", "shortcut", "usbmuxd"]
+__all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "HAS", "NAME", "WHOLE_PICTURES",
+           "WINDOW_BUTTONS_FIRST", "adb_places", "cache_dir", "config_dir", "data_dir", "file_name", "lock",
+           "missing", "prepare", "runtime_dir", "said", "shortcut", "usbmuxd", "PARTS"]

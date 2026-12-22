@@ -15,6 +15,7 @@ DECODERS = {"h264": ("vtdec_hw", "vtdec", "avdec_h264"),
 # in case one is out of order: a quarter of a second late, on streams many phones send.
 WHOLE_PICTURES = True
 CLIPBOARD_ANYTIME = True
+WINDOW_BUTTONS_FIRST = True
 ADB_FROM_GOOGLE = "macosx"
 
 FOLDER = "Handset"  # its own in each of Library's

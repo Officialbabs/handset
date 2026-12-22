@@ -598,11 +598,18 @@ class Window(Adw.ApplicationWindow):
         buttons = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
         self.maximize_button = self._window_button("window-maximize-symbolic", "Maximize", "win.maximize-window")
         self.maximize_button.set_visible(False)
-        for button in (self._window_button("window-minimize-symbolic", "Minimize", "win.minimize-window"),
-                       self.maximize_button,
-                       self._window_button("window-close-symbolic", "Close", "window.close", "close")):
+        ordered = [self._window_button("window-minimize-symbolic", "Minimize", "win.minimize-window"),
+                   self.maximize_button,
+                   self._window_button("window-close-symbolic", "Close", "window.close", "close")]
+        if system.WINDOW_BUTTONS_FIRST:
+            ordered.insert(0, ordered.pop())
+            buttons.set_margin_end(8)
+        for button in ordered:
             buttons.append(button)
-        self.bar.end.append(buttons)
+        if system.WINDOW_BUTTONS_FIRST:
+            self.bar.lead.prepend(buttons)
+        else:
+            self.bar.end.append(buttons)
         self.pointer_inside = False
         # Held anywhere but a button it moves the window, and right-clicked it's the phone's menu.
         self.above = Gtk.WindowHandle(child=self.bar)

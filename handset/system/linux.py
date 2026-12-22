@@ -13,6 +13,7 @@ DECODERS = {"h264": ("vah264dec", "avdec_h264", "openh264dec"),
             "h265": ("vah265dec", "avdec_h265", "libde265dec")}
 WHOLE_PICTURES = False
 CLIPBOARD_ANYTIME = False  # Wayland lets only the window in front (clipboard.wl_copy goes round it)
+WINDOW_BUTTONS_FIRST = False
 ADB_FROM_GOOGLE = None
 
 

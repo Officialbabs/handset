@@ -12,6 +12,7 @@ DECODERS = {"h264": ("d3d12h264dec", "d3d11h264dec", "avdec_h264", "openh264dec"
             "h265": ("d3d12h265dec", "d3d11h265dec", "avdec_h265", "libde265dec")}
 WHOLE_PICTURES = True  # Direct3D's decoders wait as macOS's do (mac.py)
 CLIPBOARD_ANYTIME = True
+WINDOW_BUTTONS_FIRST = False
 ADB_FROM_GOOGLE = "windows"
 # Where Apple's own service (Apple Devices, or iTunes) listens for programs that work an iPhone.
 USBMUXD = ("127.0.0.1", 27015)
