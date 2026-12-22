@@ -126,11 +126,15 @@ class OfferedTest(unittest.TestCase):
                 mock.patch.object(adbtool, "offer", lambda _window, _say, done: offered.append(done)), \
                 mock.patch.object(addphone, "AddPhoneDialog") as dialog:
             window = self.window()
+            window._phones_changed([])
+            self.assertIn("Get adb…", words(window.phones_group))
             window.add_phone()
             dialog.assert_not_called()
             adbtool.needed = lambda: False
             offered[0]()
             dialog.assert_called_once()
+            window._phones_changed([])
+            self.assertIn("Add a phone…", words(window.phones_group))
 
     def test_google_s_terms_are_shown_before_anything_comes(self):
         self.on("mac")

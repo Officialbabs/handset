@@ -9,8 +9,8 @@ from handset.discover import AdbBrowser, parse_services
 from gi.repository import GLib
 
 SAID = ("List of discovered mdns services\r\n"
-        "adb-R3CN90ABCDE-q1w2e3\t_adb-tls-connect._tcp\t192.168.1.5:37123\r\n"
-        "adb-R3CN90ABCDE-q1w2e3\t_adb-tls-pairing._tcp.\t192.168.1.5:41999\r\n"
+        "adb-FAKE7-q1w2e3\t_adb-tls-connect._tcp\t192.168.1.5:37123\r\n"
+        "adb-FAKE7-q1w2e3\t_adb-tls-pairing._tcp.\t192.168.1.5:41999\r\n"
         "adb-26 Phone-x\t_adb-tls-connect._tcp\t10.0.0.9:5555\r\n"
         "* daemon started successfully\r\n\r\n")
 
@@ -18,8 +18,8 @@ SAID = ("List of discovered mdns services\r\n"
 class ServicesTest(unittest.TestCase):
     def test_what_adb_lists(self):
         self.assertEqual(parse_services(SAID), [
-            ("adb-R3CN90ABCDE-q1w2e3", "_adb-tls-connect._tcp", "192.168.1.5", 37123),
-            ("adb-R3CN90ABCDE-q1w2e3", "_adb-tls-pairing._tcp", "192.168.1.5", 41999),
+            ("adb-FAKE7-q1w2e3", "_adb-tls-connect._tcp", "192.168.1.5", 37123),
+            ("adb-FAKE7-q1w2e3", "_adb-tls-pairing._tcp", "192.168.1.5", 41999),
             ("adb-26 Phone-x", "_adb-tls-connect._tcp", "10.0.0.9", 5555)])
         self.assertEqual(parse_services("List of discovered mdns services\n"), [])
 
@@ -36,15 +36,15 @@ class BrowserTest(unittest.TestCase):
     def test_each_once_and_again_when_it_moves(self):
         self.listed(SAID)
         self.listed(SAID)
-        self.assertEqual(self.found, [("adb-R3CN90ABCDE-q1w2e3", "192.168.1.5", 37123), ("adb-26 Phone-x", "10.0.0.9", 5555)])
+        self.assertEqual(self.found, [("adb-FAKE7-q1w2e3", "192.168.1.5", 37123), ("adb-26 Phone-x", "10.0.0.9", 5555)])
         self.listed(SAID.replace("37123", "37999"))
-        self.assertEqual(self.found[2:], [("adb-R3CN90ABCDE-q1w2e3", "192.168.1.5", 37999)])
+        self.assertEqual(self.found[2:], [("adb-FAKE7-q1w2e3", "192.168.1.5", 37999)])
         self.assertEqual(self.lost, [])
 
     def test_gone(self):
         self.listed(SAID)
         self.listed("")
-        self.assertEqual(sorted(self.lost), ["adb-26 Phone-x", "adb-R3CN90ABCDE-q1w2e3"])
+        self.assertEqual(sorted(self.lost), ["adb-26 Phone-x", "adb-FAKE7-q1w2e3"])
 
     def test_nothing_once_stopped(self):
         self.ending.set()

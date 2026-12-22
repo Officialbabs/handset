@@ -16,6 +16,8 @@ ADB_FROM_GOOGLE = "windows"
 # Where Apple's own service (Apple Devices, or iTunes) listens for programs that work an iPhone.
 USBMUXD = ("127.0.0.1", 27015)
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+# Names Windows keeps for devices, whatever comes after a dot.
+RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
 
 
 def _own(*more: str) -> str:
@@ -46,6 +48,12 @@ def adb_places() -> list[str]:
     local = os.environ.get("LOCALAPPDATA") or os.path.expanduser(r"~\AppData\Local")
     return [os.path.join(data_dir(), "handset", "platform-tools", "adb.exe"),
             os.path.join(local, "Android", "Sdk", "platform-tools", "adb.exe")]
+
+
+def file_name(name: str) -> str:
+    """A phone's file's name as Windows takes one: without the characters and endings it refuses."""
+    kept = "".join("_" if char in '<>:"/\\|?*' or ord(char) < 32 else char for char in name).rstrip(". ") or "_"
+    return "_" + kept if kept.partition(".")[0].upper() in RESERVED else kept
 
 
 def lock(file) -> bool:

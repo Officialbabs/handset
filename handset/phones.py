@@ -331,9 +331,16 @@ class PhonesWindow(Adw.ApplicationWindow):
             self.phones_group.remove(row)
         self.rows = [self._row(phone) for phone in self.phones]
         if not self.rows:
+            from .adbtool import needed
+
             empty = Adw.ActionRow(title="No phones yet", use_markup=False,
                                   subtitle="Add one to show it here, with its apps and files")
             add = Gtk.Button(label="Add a phone…", valign=Gtk.Align.CENTER)
+            if needed():
+                debug("no phones, and no adb to reach one with")
+                empty.set_title("One thing to get first")
+                empty.set_subtitle("Handset reaches Android phones through adb, a small tool of Google's")
+                add.set_label("Get adb…")
             add.connect("clicked", lambda _b: self.add_phone())
             empty.add_suffix(add)
             self.rows = [empty]

@@ -89,6 +89,13 @@ class WindowsTest(unittest.TestCase):
             self.assertEqual(self.windows.data_dir(), os.path.join("/local", "Handset", "data"))
             self.assertIn(os.path.join("/local", "Android", "Sdk", "platform-tools", "adb.exe"), self.windows.adb_places())
 
+    def test_names_windows_takes(self):
+        for name, kept in (("IMG_1.jpg", "IMG_1.jpg"), ("Meeting 10:32?.m4a", "Meeting 10_32_.m4a"), ("naïve 写真.txt", "naïve 写真.txt"),
+                           ("a/b\\c", "a_b_c"), ("ends. ", "ends"), ("con.txt", "_con.txt"), ("...", "_"), ("COM1", "_COM1"),
+                           ("concert", "concert")):
+            self.assertEqual(self.windows.file_name(name), kept)
+            self.assertEqual(ALL[0].file_name(name), name)
+
     def test_tools_open_no_console(self):
         started = []
 

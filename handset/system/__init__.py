@@ -12,6 +12,7 @@ which system it's on.
   config_dir(), data_dir(), cache_dir(), runtime_dir()
                     where a person's settings, data, throwaway files and this session's go
   adb_places()      where adb may be besides the PATH
+  file_name(name)   a name from a phone as a file here can have it
   lock(file)        an open file locked for this process alone; False when another has it
   usbmuxd(timeout)  a socket to the system's iPhone service, connected (OSError when it isn't there)
   shortcut(keys)    a shortcut as people press it here ("<Control>w", as GTK writes them)
@@ -33,13 +34,13 @@ PARTS = frozenset({"notifications", "background", "auto_pause", "launchers", "fi
 
 if sys.platform == "darwin":
     from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, adb_places,
-                      cache_dir, config_dir, data_dir, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
+                      cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
 elif sys.platform == "win32":
     from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, adb_places,
-                          cache_dir, config_dir, data_dir, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
+                          cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
 else:
     from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, HAS, NAME, WHOLE_PICTURES, adb_places,
-                        cache_dir, config_dir, data_dir, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
+                        cache_dir, config_dir, data_dir, file_name, lock, missing, prepare, runtime_dir, said, shortcut, usbmuxd)
 
 __all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "HAS", "NAME", "PARTS", "WHOLE_PICTURES", "adb_places",
-           "cache_dir", "config_dir", "data_dir", "lock", "missing", "prepare", "runtime_dir", "said", "shortcut", "usbmuxd"]
+           "cache_dir", "config_dir", "data_dir", "file_name", "lock", "missing", "prepare", "runtime_dir", "said", "shortcut", "usbmuxd"]

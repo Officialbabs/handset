@@ -691,8 +691,11 @@ def scrcpy_server() -> tuple[str, str] | None:
     """The scrcpy server to send the phone and its version, which it insists on hearing back:
     Handset's own copy, else the scrcpy package's when it's the same version (its stream and
     options change between versions)."""
-    if os.path.exists(own_scrcpy_server()):
-        return own_scrcpy_server(), SCRCPY_VERSION
+    # (its own copy where install.sh puts it, or in Handset's package on macOS and Windows)
+    for own in (own_scrcpy_server(), os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                  "data", f"scrcpy-server-v{SCRCPY_VERSION}")):
+        if os.path.exists(own):
+            return own, SCRCPY_VERSION
     if not os.path.exists(SCRCPY_SERVER):
         return None
     version = package_version("scrcpy")
@@ -2484,7 +2487,8 @@ def push_file(serial: str, local: str, target: str, timeout: float = 3600) -> st
     """A file from here to `target` on the phone: streamed straight to it over plain Wi-Fi if it's
     big enough to be worth it (stream_to_phone), else, or if that fails, adb's own push. None when
     it's there, else why not."""
-    if os.path.isfile(local) and os.path.getsize(local) >= STREAM_FROM and plain_wifi(serial):
+    # (elsewhere the phone's call back to this computer would meet its firewall, and a question about it)
+    if system.NAME == "Linux" and os.path.isfile(local) and os.path.getsize(local) >= STREAM_FROM and plain_wifi(serial):
         began = time.monotonic()
         try:
             if stream_to_phone(serial, local, target):
@@ -2574,7 +2578,7 @@ def send_files(serial: str, paths: list[str], folder: str = DOWNLOADS) -> tuple[
 def fetch_file(serial: str, path: str, folder: str) -> str | None:
     """A file from the phone into a folder here, under a name not taken there (its date kept):
     where it went, or None."""
-    name = os.path.basename(path)
+    name = system.file_name(os.path.basename(path))
     stem, dot, ext = name.rpartition(".") if "." in name.strip(".") else (name, "", "")
     target, number = os.path.join(folder, name), 2
     while os.path.exists(target):

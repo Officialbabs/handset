@@ -762,7 +762,7 @@ class Window(Adw.ApplicationWindow):
         folder = os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
                               or os.path.expanduser("~/Pictures"), "Screenshots")
         os.makedirs(folder, exist_ok=True)
-        name = self.phone_app.name if self.phone_app else phone.name
+        name = system.file_name(self.phone_app.name if self.phone_app else phone.name)
         path = os.path.join(folder, f"{name} {time.strftime('%Y-%m-%d %H.%M.%S')}.png")
         serial = self._serial()
         link = getattr(device, "link", None)
@@ -1800,7 +1800,11 @@ class Window(Adw.ApplicationWindow):
             # (each window's in a file of its own: NAME-android.png, NAME-ios-com.apple.Music.png…).
             root, ext = os.path.splitext(os.environ["HANDSET_SNAPSHOT"])
             which = "-".join([self.phone.platform] + ([self.phone_app.app] if self.phone_app else []))
-            self.snapshots = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, self._snapshot, f"{root}-{which}{ext}")
+            path = f"{root}-{which}{ext}"
+            if system.NAME == "Windows":  # which has no such signal: once, a moment from now
+                self.snapshots = GLib.timeout_add_seconds(3, lambda: self._snapshot(path) and GLib.SOURCE_REMOVE)
+            else:
+                self.snapshots = GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 10, self._snapshot, path)
         if self.stack.get_visible_child_name() != "screen":
             debug("window shows the phone's screen", self.get_width(), "x", self.get_height())
             self.stack.set_visible_child_name("screen")

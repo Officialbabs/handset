@@ -36,6 +36,10 @@ def adb_places() -> list[str]:
     return []
 
 
+def file_name(name: str) -> str:
+    return name
+
+
 def lock(file) -> bool:
     import fcntl
 

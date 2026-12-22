@@ -14,7 +14,7 @@ from . import system
 from .log import debug
 
 LOOK_EVERY_S = 3
-# "adb-R3CN90ABCDE-q1w2e3	_adb-tls-connect._tcp.	192.168.1.5:37123" (older adbs have no dot)
+# "adb-FAKE7-q1w2e3	_adb-tls-connect._tcp.	192.168.1.5:37123" (older adbs have no dot)
 SERVICE = re.compile(r"^(\S.*?)\s+(_[\w-]+\._(?:tcp|udp))\.?\s+(\d+\.\d+\.\d+\.\d+):(\d+)\s*$")
 
 
