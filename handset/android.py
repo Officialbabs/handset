@@ -234,6 +234,13 @@ def adb_binary() -> str | None:
         (place for place in system.adb_places() if os.path.isfile(place)), None)
 
 
+def through_adb(port: int, timeout: float) -> socket.socket:
+    """A connection to the phone's end of `adb forward`, on this computer's `port`."""
+    sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    system.prompt(sock)
+    return sock
+
+
 SERVER_CHECK_S = 10.0  # whether adb's server is there, asked at most this often
 _server_checked = -SERVER_CHECK_S
 
@@ -909,7 +916,7 @@ class Video:
             if session != self.session or (self.process and self.process.poll() is not None):
                 break
             try:
-                sock = socket.create_connection(("127.0.0.1", port), timeout=2)
+                sock = through_adb(port, timeout=2)
                 if sock.recv(1):
                     break
             except OSError:
@@ -926,7 +933,7 @@ class Video:
         try:
             # Its control socket next (the server sends no picture before it's there); only
             # scrolls go through it, touches having the virtual touchscreen.
-            self.control = socket.create_connection(("127.0.0.1", port), timeout=5)
+            self.control = through_adb(port, timeout=5)
         except OSError as error:
             sock.close()
             if session == self.session:
@@ -1709,7 +1716,7 @@ class AppScreen:
             if self.stopped or process.poll() is not None:
                 return None
             try:
-                sock = socket.create_connection(("127.0.0.1", self.forward_port), timeout=2)
+                sock = through_adb(self.forward_port, timeout=2)
             except OSError:
                 time.sleep(0.1)
                 continue
@@ -2117,7 +2124,7 @@ class ClipboardLink:
             if self.stopped or self.process.poll() is not None:
                 break
             try:
-                sock = socket.create_connection(("127.0.0.1", self.port), timeout=2)
+                sock = through_adb(self.port, timeout=2)
                 if sock.recv(1) == b"\0":
                     control = sock
                     break
@@ -2243,7 +2250,7 @@ class ScreenOff:
             if self.stopped or self.process is None or self.process.poll() is not None:
                 break
             try:
-                sock = socket.create_connection(("127.0.0.1", self.port), timeout=2)
+                sock = through_adb(self.port, timeout=2)
                 if sock.recv(1) == b"\0":
                     control = sock
                     break
@@ -2734,7 +2741,7 @@ class SoundLink:
             if self.stopped or self.process.poll() is not None:
                 break
             try:
-                candidate = socket.create_connection(("127.0.0.1", self.port), timeout=2)
+                candidate = through_adb(self.port, timeout=2)
                 if candidate.recv(1) == b"\0":
                     sock = candidate
                     break

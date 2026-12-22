@@ -8,9 +8,9 @@ import unittest
 
 from gi.repository import GLib
 
-from handset import system
 from handset.android import adb_command
 from handset.popout import RootTask, TaskWatch, parse_event, parse_tasks, to_part
+from tests import stand_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -81,7 +81,7 @@ class WatchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = {key: os.environ.get(key) for key in ("HANDSET_ADB", "FAKEADB_DIR")}
-        os.environ["HANDSET_ADB"] = os.path.join(HERE, "fakeadb.py")
+        os.environ["HANDSET_ADB"] = stand_in("fakeadb.py")
         os.environ["FAKEADB_DIR"] = self.tmp.name
         self.parted, self.emptied = [], []
         self.watch = TaskWatch("FAKE7", lambda display, task: self.parted.append((display, task)),
@@ -103,8 +103,7 @@ class WatchTest(unittest.TestCase):
     def test_another_app_comes_out_and_its_window_closes_with_it(self):
         self.write("tasks", task(10, 7, "org.example.chat"))
         self.watch.watch(7, "org.example.chat")
-        # The watch's start: nothing to do (tools start slowly on Windows).
-        spin(lambda: False, 0.5 if system.NAME == "Linux" else 3)
+        spin(lambda: False, 0.5)  # the watch's start: nothing to do
         self.assertEqual(self.parted, [])
         # A link in the chat opened the video app, on the chat's display.
         self.write("tasks", task(11, 7, "org.example.video") + task(10, 7, "org.example.chat"))

@@ -98,6 +98,34 @@ def desktop(name):
         report["notes"].append(f"no picture of the desktop: {error}")
 
 
+def places(name, process):
+    """On Windows: whether all of each window of Handset's is over the taskbar."""
+    if not WINDOWS:
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    user, there = ctypes.windll.user32, []
+    work = wintypes.RECT()
+    user.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA
+
+    def each(handle, _):
+        whose, box = wintypes.DWORD(), wintypes.RECT()
+        user.GetWindowThreadProcessId(wintypes.HWND(handle), ctypes.byref(whose))
+        if whose.value == process.pid and user.IsWindowVisible(wintypes.HWND(handle)):
+            user.GetWindowRect(wintypes.HWND(handle), ctypes.byref(box))
+            there.append((box.left, box.top, box.right, box.bottom))
+        return True
+
+    user.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), None)
+    step(f"windows, {name}:", there, "of", (work.left, work.top, work.right, work.bottom))
+    if not there:
+        report["errors"].append(f"{name}: no window")
+    for left, top, right, bottom in there:
+        if left < work.left or top < work.top or right > work.right or bottom > work.bottom:
+            report["errors"].append(f"{name}: a window at {left},{top} to {right},{bottom} isn't all over the taskbar")
+
+
 def colours(path) -> int:
     """How many different colours a PNG has (8 bits a channel, its rows sampled)."""
     with open(path, "rb") as file:
@@ -147,6 +175,7 @@ def main():
     wait("no adb to reach one with", "opened", 25, first)
     time.sleep(1.5)
     desktop("opened")
+    places("opened", first)
     if first.poll() is not None:
         report["errors"].append(f"opened, it ended by itself ({first.returncode})")
     stop(first)
@@ -187,6 +216,7 @@ def main():
         except (OSError, KeyError, zlib.error) as error:
             report["errors"].append(f"nothing drawn: {error}")
         desktop("phone")
+        places("phone", first)
         report["drawn by"] = next((line.partition("renderer ")[2] for line in said("without-adb").splitlines()
                                    if "renderer " in line), "")
         step("drawn by", report["drawn by"])
@@ -199,6 +229,7 @@ def main():
             report["errors"].append("a second Handset stayed: it didn't find the first")
         time.sleep(3)
         desktop("phones")
+        places("phones", first)
     if first.poll() is not None:
         report["errors"].append(f"it ended by itself ({first.returncode})")
     trouble = [line for line in said("without-adb").splitlines() if "Traceback" in line or "CRITICAL" in line]

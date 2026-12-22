@@ -87,13 +87,22 @@ class App(Adw.Application):
         for watch in self.task_watches.values():
             watch.stop()
 
+    def _settle(self, _window):
+        """A window's just opened: it's placed as soon as it shows, which its first drawing decides."""
+        left = [40]
+
+        def look():
+            left[0] -= 1
+            return left[0] > 0 and not system.settle()
+
+        GLib.timeout_add(100, look)
+
     def _started(self, _app):
         from . import look
 
         look.load()  # one stylesheet for every window
         if system.NAME == "Windows":  # once each window has its place there: one that shows it whole
-            self.connect("window-added", lambda _app, window: window.connect(
-                "map", lambda _window: GLib.timeout_add(80, lambda: system.settle() or GLib.SOURCE_REMOVE)))
+            self.connect("window-added", lambda _app, window: window.connect("map", self._settle))
         from .appsync import start_if_needed
         from .clipboard import ClipboardSync
         from .scope import move_to_own_scope

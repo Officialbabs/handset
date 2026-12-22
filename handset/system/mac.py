@@ -4,9 +4,9 @@ shortcuts. What Handset can't do here yet isn't in HAS, and its window doesn't o
 import ctypes
 import os
 
-from .linux import desk, file_name, lock, settle, usbmuxd  # the same calls, and the same iPhone service, at the same place
+from .linux import desk, file_name, lock, prompt, settle, usbmuxd  # the same calls, and the same iPhone service, at the same place
 
-__all__ = ["desk", "file_name", "lock", "settle", "usbmuxd"]
+__all__ = ["desk", "file_name", "lock", "prompt", "settle", "usbmuxd"]
 
 NAME = "macOS"
 HAS = frozenset()

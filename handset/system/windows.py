@@ -19,7 +19,8 @@ ADB_FROM_GOOGLE = "windows"
 # Where Apple's own service (Apple Devices, or iTunes) listens for programs that work an iPhone.
 USBMUXD = ("127.0.0.1", 27015)
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
-SPI_GETWORKAREA, GW_OWNER = 0x30, 4
+SPI_GETWORKAREA = 0x30
+SIO_TCP_SET_ACK_FREQUENCY = 0x98000017
 SWP_MOVE_ONLY = 0x01 | 0x04 | 0x10  # its size, its place among the others and what's in front as they are
 # Names Windows keeps for devices, whatever comes after a dot.
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
@@ -84,9 +85,9 @@ def inside(window: tuple[int, int, int, int], work: tuple[int, int, int, int]) -
 _settled: set[int] = set()  # the windows already placed: from then on they're where the person puts them
 
 
-def settle():
+def settle() -> bool:
     """Windows opens a window a step down from the last, though its end may be under the taskbar:
-    each new one of Handset's is moved to where all of it shows."""
+    each new one of Handset's is moved to where all of it shows. Whether there was a new one."""
     user = ctypes.windll.user32
     user.MonitorFromWindow.restype = ctypes.c_void_p
     there = []
@@ -98,10 +99,10 @@ def settle():
     kind = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
     user.EnumThreadWindows(ctypes.windll.kernel32.GetCurrentThreadId(), kind(each), None)
     _settled.intersection_update(there)
+    before = len(_settled)
     for handle in there:
         window, about = RECT(), MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
         if handle in _settled or not user.IsWindowVisible(ctypes.c_void_p(handle)) \
-                or user.GetWindow(ctypes.c_void_p(handle), GW_OWNER) \
                 or not user.GetWindowRect(ctypes.c_void_p(handle), ctypes.byref(window)) \
                 or not user.GetMonitorInfoW(ctypes.c_void_p(user.MonitorFromWindow(ctypes.c_void_p(handle), 2)),
                                             ctypes.byref(about)):
@@ -111,6 +112,16 @@ def settle():
         left, top = inside(now, (about.rcWork.left, about.rcWork.top, about.rcWork.right, about.rcWork.bottom))
         if (left, top) != now[:2]:
             user.SetWindowPos(ctypes.c_void_p(handle), None, left, top, 0, 0, SWP_MOVE_ONLY)
+    return len(_settled) > before
+
+
+def prompt(sock: socket.socket) -> bool:
+    """What comes on a connection acknowledged at once. Windows waits to see if more comes, and adb
+    keeps a small piece until the one before is acknowledged, so a phone's pictures would come in
+    twos and every other one too late to show: 30 a second for 60. Whether Windows agreed."""
+    every, got = ctypes.c_ulong(1), ctypes.c_ulong()
+    return not ctypes.windll.ws2_32.WSAIoctl(ctypes.c_size_t(sock.fileno()), SIO_TCP_SET_ACK_FREQUENCY, ctypes.byref(every),
+                                             ctypes.sizeof(every), None, 0, ctypes.byref(got), None, None)
 
 
 def file_name(name: str) -> str:

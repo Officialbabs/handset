@@ -42,7 +42,11 @@ def desk(width: int, height: int) -> tuple[int, int]:
     return width, height
 
 
-def settle():
+def settle() -> bool:
+    return True
+
+
+def prompt(sock: socket.socket):
     pass
 
 
