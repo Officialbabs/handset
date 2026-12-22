@@ -11,7 +11,7 @@ HAS = frozenset({"notifications", "background", "auto_pause", "launchers", "file
 # the rest.
 DECODERS = {"h264": ("vah264dec", "avdec_h264", "openh264dec"),
             "h265": ("vah265dec", "avdec_h265", "libde265dec")}
-WHOLE_PICTURES = False
+WHOLE_PICTURES = True  # VA-API's decoders wait as macOS's do (mac.py), and software's for the next picture
 CLIPBOARD_ANYTIME = False  # Wayland lets only the window in front (clipboard.wl_copy goes round it)
 WINDOW_BUTTONS_FIRST = False
 SANS = '"Noto Sans"'  # the system's own letters, for where the look's aren't

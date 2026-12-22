@@ -62,7 +62,8 @@ class LinuxTest(unittest.TestCase):
         self.assertEqual(linux.said("Ctrl+Shift+S"), "Ctrl+Shift+S")
         self.assertEqual(linux.missing("Install it."), "Install it.")
         self.assertEqual(linux.DECODERS["h264"][0], "vah264dec")
-        self.assertFalse(linux.WHOLE_PICTURES or linux.CLIPBOARD_ANYTIME or linux.ADB_FROM_GOOGLE or linux.adb_places())
+        self.assertTrue(linux.WHOLE_PICTURES)
+        self.assertFalse(linux.CLIPBOARD_ANYTIME or linux.ADB_FROM_GOOGLE or linux.adb_places())
 
 
 class MacTest(unittest.TestCase):
