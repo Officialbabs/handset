@@ -82,15 +82,23 @@ def prepare():
 
 
 def opengl_by_chip() -> bool:
-    """Whether a graphics chip draws what's asked of OpenGL (also when that can't be asked)."""
+    """Whether a graphics chip draws what's asked of OpenGL (also when that can't be asked). Asked by
+    name: a virtual Mac's software says it's as good as a chip when asked what it can do."""
     try:
         library = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
-        wanted = (ctypes.c_int * 4)(73, 99, 0x3200, 0)  # kCGLPFAAccelerated, kCGLPFAOpenGLProfile: 3.2 core
-        found, count = ctypes.c_void_p(), ctypes.c_int()
-        if library.CGLChoosePixelFormat(wanted, ctypes.byref(found), ctypes.byref(count)):
+        library.glGetString.restype = ctypes.c_char_p
+        wanted = (ctypes.c_int * 3)(99, 0x3200, 0)  # kCGLPFAOpenGLProfile: 3.2 core, as GTK asks
+        form, count, context = ctypes.c_void_p(), ctypes.c_int(), ctypes.c_void_p()
+        if library.CGLChoosePixelFormat(wanted, ctypes.byref(form), ctypes.byref(count)) or not form:
             return True
-        if found:
-            library.CGLDestroyPixelFormat(found)
-        return bool(found)
+        failed = library.CGLCreateContext(form, None, ctypes.byref(context))
+        library.CGLDestroyPixelFormat(form)
+        if failed:
+            return True
+        library.CGLSetCurrentContext(context)
+        name = library.glGetString(0x1F01) or b""  # GL_RENDERER
+        library.CGLSetCurrentContext(None)
+        library.CGLDestroyContext(context)
+        return b"Software" not in name
     except (OSError, AttributeError):
         return True

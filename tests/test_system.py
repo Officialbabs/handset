@@ -122,6 +122,19 @@ class WindowsTest(unittest.TestCase):
                 mac.prepare()
                 self.assertEqual(os.environ.get("GSK_RENDERER"), drawn)
 
+    def test_opengl_goes_by_its_name(self):
+        mac = next(s for s in ALL if s.NAME == "macOS")
+
+        def library(name):  # macOS's OpenGL, as far as it's asked
+            made = lambda _what, one, other: setattr((one or other)._obj, "value", 1) or 0  # noqa: E731
+            return mock.Mock(CGLChoosePixelFormat=made, CGLCreateContext=made, glGetString=mock.Mock(return_value=name))
+
+        for name, chip in ((b"Apple M4", True), (b"Apple Software Renderer", False), (None, True)):
+            with mock.patch.object(mac.ctypes, "CDLL", lambda _path, name=name: library(name)):
+                self.assertEqual(mac.opengl_by_chip(), chip, name)
+        with mock.patch.object(mac.ctypes, "CDLL", side_effect=OSError):
+            self.assertTrue(mac.opengl_by_chip())
+
     def test_a_phones_pictures_are_acknowledged_at_once(self):
         with socket.create_server(("127.0.0.1", 0)) as server, \
                 socket.create_connection(server.getsockname()) as sock:
