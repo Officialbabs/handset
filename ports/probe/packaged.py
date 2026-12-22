@@ -108,7 +108,7 @@ def places(name, process):
 
     user, there = ctypes.windll.user32, []
     # GTK's windows go further than what's seen of them, by the shadow round it: Handset says how far.
-    shadows = re.findall(r"its shadow: (\d+) (\d+) (\d+) (\d+)", said("without-adb"))
+    shadows = re.findall(r"its shadow: (\d+) (\d+) (\d+) (\d+)", said("opened") + said("without-adb"))
     shadow = [int(side) for side in shadows[-1]] if shadows else [0] * 4
     work = wintypes.RECT()
     user.SystemParametersInfoW(0x30, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA

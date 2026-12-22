@@ -115,7 +115,7 @@ class WatchTest(unittest.TestCase):
         self.watch.watch(8, "org.example.video")
         self.write("tasks", task(11, 8, "org.example.video") + task(10, 7, "org.example.chat"))
         self.write("events", "I/wm_task_to_front: [0,11,8]\n", "a")
-        spin(lambda: False, 0.6)
+        self.assertTrue(spin(lambda: 11 not in self.watch.moving))  # it's been seen there, however slow adb is
         self.assertEqual(len(self.parted), 1)  # once
         # The chat opens the video again: the video app's task comes back on the chat's display,
         # and goes out again (to the window it has).
@@ -125,7 +125,7 @@ class WatchTest(unittest.TestCase):
         self.assertEqual((self.parted[1][0], self.parted[1][1].id), (7, 11))
         self.write("tasks", task(11, 8, "org.example.video") + task(10, 7, "org.example.chat"))
         self.write("events", "I/wm_task_to_front: [0,11,8]\n", "a")
-        spin(lambda: False, 0.6)
+        self.assertTrue(spin(lambda: 11 not in self.watch.moving))  # it's been seen there, however slow adb is
         self.write("tasks", task(10, 7, "org.example.chat"))
         self.write("events", "I/wm_task_removed: [11,11,8,removeChild]\n", "a")
         self.assertTrue(spin(lambda: self.emptied))
