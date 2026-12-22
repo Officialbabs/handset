@@ -3,11 +3,13 @@ against a fake phone that plays a recording, on whichever system this is, and wr
 happened: the GTK it got, the decoder, how many frames came and were drawn, how late they were,
 what the CPU spent, and pictures of the windows.
 
-    python probe.py OUT [--decoder NAME] [--seconds N]
+    python probe.py OUT [--decoder NAME] [--seconds N] [--adb ADB]
 
+The phone answers in adb's place, or (--adb) as a phone does to that adb, a real one (adbd.py).
 Nothing here is a real phone, and Handset's settings go in a folder of the probe's own."""
 
 import argparse
+import atexit
 import ctypes
 import json
 import os
@@ -15,25 +17,12 @@ import platform
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
-import types
 
-PACKAGED = getattr(sys, "frozen", False)  # by PyInstaller: everything's in one folder
-HERE = sys._MEIPASS if PACKAGED else os.path.dirname(os.path.abspath(__file__))
-if not PACKAGED:
-    sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
-if sys.argv[1:2] == ["--fake-phone"]:  # packaged, there's no Python to run phone.py with
-    from phone import fakeadb
-
-    sys.exit(fakeadb.main(sys.argv[2:]))
-if PACKAGED and sys.platform == "win32":
-    # MSYS2's FFmpeg brings a library (ggml) that ends the program when it's loaded a second time,
-    # which GStreamer's look through its plugins does in a packaged app. Loaded first, it stays.
-    import glob
-
-    for library in glob.glob(os.path.join(HERE, "**", "avfilter-*.dll"), recursive=True)[:1]:
-        kept = ctypes.WinDLL(library)
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
 for stream in (sys.stdout, sys.stderr):
     stream.reconfigure(encoding="utf-8", errors="replace")
 
@@ -42,17 +31,14 @@ parser.add_argument("out")
 parser.add_argument("--decoder")
 parser.add_argument("--seconds", type=float, default=10)
 parser.add_argument("--video", default="phone", help="which recording: phone, or phone-high (a High profile one)")
-parser.add_argument("--au", action="store_true", help="tell the parser each packet is a whole picture")
-parser.add_argument("--in-order", action="store_true", help="have the stream say no picture is reordered (sps.py)")
-parser.add_argument("--ready", action="store_true", help="pictures made ready to copy: the window's own size, in RGB")
+parser.add_argument("--adb", help="a real adb, which gets to the fake phone as to any")
 parser.add_argument("--label", default="", help="a word for the report's name, such as how it's drawn")
 parser.add_argument("--quick", action="store_true", help="the measurement alone: no menu, no other window")
 arguments = parser.parse_args()
 OUT = os.path.abspath(arguments.out)
 os.makedirs(OUT, exist_ok=True)
 NAME = "-".join(filter(None, (arguments.decoder or "own", arguments.video.removeprefix("phone").strip("-"),
-                               "au" if arguments.au else "", "in-order" if arguments.in_order else "", "ready" if arguments.ready else "",
-                               arguments.label)))
+                               "adb" if arguments.adb else "", arguments.label)))
 
 home = tempfile.mkdtemp(prefix="handset-probe-")
 for key in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "FAKEADB_DIR"):
@@ -64,8 +50,13 @@ if sys.platform != "linux":  # (on Linux GTK finds the display there)
 os.environ.update(HANDSET_PHONES="own", HANDSET_APP_ID="io.github.Officialbabs.Handset.Probe",
                   USBMUXD_SOCKET_ADDRESS=os.path.join(home, "no-usbmuxd"),
                   PROBE_VIDEO=os.path.join(HERE, f"{arguments.video}.scrcpy"))
-with open(os.path.join(os.environ["FAKEADB_DIR"], "track"), "w") as file:
-    file.write("FAKE7 device usb:1-1 product:panther model:Pixel_7 device:panther transport_id:1\n")
+if arguments.adb:
+    # A server of its own, that leaves this computer's phones alone.
+    os.environ.update(PATH=os.pathsep.join((os.path.dirname(os.path.abspath(arguments.adb)), os.environ["PATH"])),
+                      ANDROID_ADB_SERVER_PORT="5099", ADB_USB="0", ADB_MDNS_AUTO_CONNECT="0")
+else:
+    with open(os.path.join(os.environ["FAKEADB_DIR"], "track"), "w") as file:
+        file.write("FAKE7 device usb:1-1 product:panther model:Pixel_7 device:panther transport_id:1\n")
 os.makedirs(os.path.join(os.environ["XDG_DATA_HOME"], "handset"))
 with open(os.path.join(os.environ["XDG_DATA_HOME"], "handset", "scrcpy-server-v5.1"), "w") as file:
     file.write("not the real one: the fake phone plays its part")
@@ -96,23 +87,6 @@ def failed(kind, value, trace):
 
 sys.excepthook = failed
 
-# What Handset takes from Unix and Windows' Python hasn't got: just enough for it to load.
-shimmed = []
-for name in ("fcntl", "pwd"):
-    try:
-        __import__(name)
-    except ImportError:
-        module = types.ModuleType(name)
-        if name == "fcntl":
-            module.LOCK_EX = module.LOCK_NB = 0
-            module.flock = lambda *_a: None
-        sys.modules[name] = module
-        shimmed.append(name)
-if not hasattr(os, "getuid"):
-    os.getuid = os.getgid = lambda: 0
-    shimmed.append("os.getuid")
-report["shimmed"] = shimmed
-
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
@@ -128,14 +102,20 @@ step("GTK", report["gtk"], "libadwaita", report["libadwaita"], report["gstreamer
 
 from handset import android, decoder  # noqa: E402
 
-FAKE = [sys.executable, "--fake-phone"] if PACKAGED else [sys.executable, os.path.join(HERE, "phone.py")]
-android.adb_binary = lambda: FAKE[0]
-android.adb_command = lambda serial, *args: FAKE + (["-s", serial] if serial else []) + list(args)
+FAKE = [sys.executable, os.path.join(HERE, "phone.py")]
+PORT = 5097
+if arguments.adb:
+    daemon = subprocess.Popen([sys.executable, os.path.join(HERE, "adbd.py"), str(PORT)])
+    atexit.register(daemon.kill)
+else:
+    android.adb_binary = lambda: FAKE[0]
+    android.adb_command = lambda serial, *args: FAKE + (["-s", serial] if serial else []) + list(args)
 
 CANDIDATES = ("vtdec_hw", "vtdec", "d3d12h264dec", "d3d11h264dec", "mfh264dec", "vah264dec", "avdec_h264", "openh264dec")
 report["decoders here"] = [name for name in CANDIDATES if Gst.ElementFactory.find(name)]
 if arguments.decoder:
     decoder.DECODERS["h264"] = (arguments.decoder,)
+report["adb"] = android.adb_binary()
 report["decoder"] = decoder.decoder("h264")
 step("decoders here:", report["decoders here"], "using", report["decoder"])
 
@@ -162,48 +142,6 @@ def start_measured(self):
 
 measured = []
 decoder.Decoder.start = start_measured
-if arguments.au:
-    launch = Gst.parse_launch
-    decoder.Gst.parse_launch = lambda text: launch(text.replace("stream-format=byte-stream !",
-                                                                "stream-format=byte-stream,alignment=au !"))
-
-if arguments.in_order:
-    import sps
-
-    push = decoder.Decoder.push
-    decoder.Decoder.push = lambda self, data: push(self, sps.rewritten(data, True))
-
-if arguments.ready:
-    # Without a graphics card to draw with, GTK turns every picture from the phone's colours into
-    # the screen's and shrinks it by itself, slowly. Here GStreamer does both, on several cores at
-    # once, and what GTK gets is only copied.
-    decoder.FORMATS["BGRx"] = Gdk.MemoryFormat.B8G8R8X8
-    make, size = decoder.Decoder.__init__, decoder.Decoder.scaled_size
-
-    def made(self, *args, **kwargs):
-        make(self, *args, **kwargs)
-        self.formats, self.gpu_frames = ("BGRx",), False
-
-    def window_size(self):
-        self.exact = None
-        if not self.shown_at or not self.native or self.native_crop:
-            return size(self)
-        wide, high = self.shown_at
-        if wide > self.native[0] or high > self.native[1]:
-            return None  # enlarging it here costs more than leaving that to GTK (measured)
-        self.exact = ((wide, high), (wide, high))
-        return wide, high
-
-    decoder.Decoder.__init__, decoder.Decoder.scaled_size = made, window_size
-    ready_launch = decoder.Gst.parse_launch
-    decoder.Gst.parse_launch = lambda text: ready_launch(text.replace(
-        "videoconvert ! videoscale name=scaler method=bilinear",
-        # (one picture waiting at most, the newest: what the scaling can't keep up with is left
-        # out, never shown late)
-        "queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream ! "
-        f"videoconvertscale name=scaler method=catrom n-threads={min(4, os.cpu_count() or 1)}"))
-    decoder.color_state = lambda *_a: Gdk.ColorState.get_srgb()
-
 from handset.__main__ import App  # noqa: E402
 
 app = App()
@@ -263,8 +201,22 @@ def later(seconds, what, *args):
     GLib.timeout_add(int(seconds * 1000), run)
 
 
+def plug_in():
+    """The phone comes to adb, once Handset has adb's server going."""
+    time.sleep(1)
+    for _ in range(20):
+        said = subprocess.run(android.adb_command(None, "connect", f"127.0.0.1:{PORT}"), capture_output=True,
+                              timeout=20).stdout.decode()
+        step("adb says:", said.strip())
+        if said.startswith(("connected", "already")):
+            return
+        time.sleep(0.5)
+
+
 def begin(_app):
     def open_phone():
+        if arguments.adb:
+            threading.Thread(target=plug_in, daemon=True).start()
         window = app.open_window("Fake Pixel")
         step("window made")
         waited = [0]
@@ -377,6 +329,41 @@ def after_phone(window):
     def phones_shown(phones):
         of_window(phones, "main")
         of_screen("main")
+        an_app = app.open_app("FAKE7", "org.example.chat")
+        threading.Thread(target=files, daemon=True).start()
+        later(5, app_shown, an_app)
+
+    def files():
+        """A file to the phone and back, its name in more than plain letters; and the phone's apps."""
+        name = "Olá, naïve 写真.txt"
+        here, back = os.path.join(home, "sent"), os.path.join(home, "back")
+        os.makedirs(here), os.makedirs(back)
+        with open(os.path.join(here, name), "wb") as file:
+            file.write("Handset’s probe\r\n".encode() * 5000)
+        serial = android.find_serial("FAKE7")
+        listed = android.list_apps(serial)
+        report["apps listed"] = len(listed) if isinstance(listed, list) else f"none: {listed}"
+        if not arguments.adb:
+            return
+        phone = android.AdbFiles(serial)
+        sent, _where, trouble = phone.deliver([os.path.join(here, name)])
+        came = os.path.join(os.environ["FAKEADB_DIR"], "files", "sdcard", "Download", name)
+        got = phone.fetch_file(f"/sdcard/Download/{name}", back)
+        same = [open(path, "rb").read() == open(os.path.join(here, name), "rb").read() if path and os.path.exists(path) else False
+                for path in (came, got)]
+        report["a file there and back"] = all(same)
+        if not all(same):
+            report["errors"].append(f"a file didn't go there and back: {sent} {trouble} {same} {got}")
+
+    def app_shown(window):
+        report["an app's window"] = f"{window.frames_seen} pictures"
+        if window.frames_seen < 30:
+            report["errors"].append(f"an app's window had {window.frames_seen} pictures; it says: "
+                                    f"{window.status.get_title()} / {window.status.get_description()}")
+        of_window(window, "app")
+        of_screen("app")
+        if arguments.adb and "a file there and back" not in report:
+            report["errors"].append("the file didn't get there in time")
         finish()
 
     later(0.1, press)
@@ -407,4 +394,7 @@ step("ended", code, "errors:", len(report["errors"]))
 save()
 print(json.dumps(report, indent=1))
 sys.stdout.flush()
+if arguments.adb:
+    subprocess.run(android.adb_command(None, "kill-server"), capture_output=True, timeout=20)
+    daemon.kill()
 os._exit(1 if report["errors"] else 0)

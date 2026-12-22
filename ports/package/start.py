@@ -1,0 +1,85 @@
+"""Handset as an app of its own on macOS and Windows: what PyInstaller's app starts.
+
+    Handset --check FILE     what this computer has for Handset, written down (for a report of a problem)
+"""
+
+import os
+import sys
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    # MSYS2's FFmpeg brings a library (ggml) that ends the program when it's loaded a second time,
+    # which GStreamer's look through its plugins does in a packaged app. Loaded first, it stays.
+    import ctypes
+    import glob
+
+    for library in glob.glob(os.path.join(sys._MEIPASS, "**", "avfilter-*.dll"), recursive=True)[:1]:
+        kept = ctypes.WinDLL(library)
+
+from handset import VERSION, system  # noqa: E402
+
+
+def nowhere() -> bool:
+    """Whether what Handset prints goes nowhere: opened as an app, there's no terminal."""
+    if sys.stderr is None:
+        return True
+    try:
+        return os.path.samestat(os.fstat(2), os.stat(os.devnull))
+    except OSError:
+        return False
+
+
+def keep_words():
+    """What Handset prints, errors above all, in handset.log in its cache folder: this run's."""
+    folder = system.cache_dir()
+    try:
+        os.makedirs(folder, exist_ok=True)
+        file = open(os.path.join(folder, "handset.log"), "w", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        return
+    sys.stdout = sys.stderr = file
+    try:
+        os.dup2(file.fileno(), 2)  # the libraries' own words too
+    except OSError:
+        pass
+
+
+def check(path: str):
+    import json
+    import platform
+
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, Gst, Gtk
+
+    from handset import adbtool, decoder
+    from handset.phones import checks
+
+    Gst.init(None)
+    found = {"handset": VERSION, "system": platform.platform(), "machine": platform.machine(),
+             "gtk": f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}",
+             "libadwaita": Adw.VERSION_S, "gstreamer": Gst.version_string(),
+             "decoders": {codec: [n for n in names if Gst.ElementFactory.find(n)] for codec, names in decoder.DECODERS.items()},
+             "sound": [n for n in ("opusdec", "audioconvert", "audioresample", "autoaudiosink", "osxaudiosink", "wasapi2sink")
+                       if Gst.ElementFactory.find(n)],
+             "checks": [{"what": what, "there": there, "words": words} for what, there, words in checks()]}
+    try:
+        tools = adbtool.look()
+        found["Google's adb"] = f"{tools.version}, {tools.megabytes} MB, {len(tools.terms)} characters of terms"
+    except (OSError, ValueError) as error:
+        found["Google's adb"] = f"couldn't be asked: {error}"
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(found, file, indent=1, ensure_ascii=False)
+
+
+if nowhere():
+    keep_words()
+if sys.argv[1:2] == ["--check"] and len(sys.argv) == 3:
+    check(sys.argv[2])
+    sys.exit(0)
+
+from handset.__main__ import main  # noqa: E402
+
+sys.exit(main(sys.argv))

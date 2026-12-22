@@ -1,18 +1,18 @@
-# Runs Handset's own window on GitHub's Mac and Windows machines, against a fake phone playing a
-# recording (ports/probe), as it is and packaged; and builds the iPhone helper there.
-name: Mac and Windows probe
+# Handset for macOS and Windows: its shared tests and its window there, against a fake phone that talks to
+# a real adb (ports/probe); its packages (ports/package); and each package tried on clean machines.
+name: Mac and Windows
 on:
   workflow_dispatch:
     inputs:
       only:
         description: "mac, windows, helper; or several (Mac minutes cost the most)"
-        default: "mac windows helper"
-      packaged:
-        description: "the packaged app too"
+        default: "mac windows"
+      package:
+        description: "build the packages, and try them"
         type: boolean
         default: true
 concurrency:
-  group: probe-${{ inputs.only }}
+  group: ports-${{ inputs.only }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -20,56 +20,71 @@ permissions:
 jobs:
   mac:
     if: contains(inputs.only, 'mac')
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26]  # macos-15 too, once this one works
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    runs-on: macos-15  # what the package is built on is the oldest macOS it opens on
+    timeout-minutes: 14
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      GSK_RENDERER: cairo  # this machine's OpenGL is Apple's software one
     steps:
       - uses: actions/checkout@v4
       - name: GTK, libadwaita, GStreamer
         run: |
           brew install gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme
           echo "PY=$(brew --prefix)/bin/$(basename "$(ls "$(brew --prefix)"/opt/pygobject3/lib | grep -E '^python3' | sort -V | tail -1)")" >> "$GITHUB_ENV"
-      - name: The window, each decoder
+      - name: Handset's shared tests
+        run: '"$PY" ports/probe/suite.py'
+      - name: Its window, with a real adb
+        if: always()
         run: |
-          probe() { perl -e 'alarm 90; exec @ARGV' "$PY" ports/probe/probe.py out --seconds 5 "$@" > log.txt 2>&1 || tail -40 log.txt; mkdir -p logs; cat log.txt >> logs/all.txt; }
-          # In order: drawn by this machine's OpenGL, then in software, as it comes and made ready
-          GDK_DEBUG=opengl probe --quick --decoder vtdec --au --ready
-          export GSK_RENDERER=cairo
-          probe --quick --video phone-high --decoder vtdec --au --in-order --ready --label cairo
-          test -z "$ALL" || probe --quick --decoder vtdec --au --label cairo
-          probe --decoder vtdec --au --ready --label cairo
-          python3 ports/probe/summary.py out --must vtdec-au-ready-cairo
-      - name: Packaged, away from Homebrew
-        if: always() && inputs.packaged
+          probe() { perl -e 'alarm 90; exec @ARGV' "$PY" ports/probe/probe.py out --seconds 4 "$@" > log.txt 2>&1 || tail -40 log.txt; mkdir -p logs; cat log.txt >> logs/all.txt; }
+          probe --video phone-high --adb "$ANDROID_HOME/platform-tools/adb"
+          python3 ports/probe/summary.py out --must own-high-adb
+      - name: The package
+        if: always() && inputs.package
         run: |
-          "$PY" -m venv --system-site-packages build-venv
-          build-venv/bin/pip install --quiet pyinstaller
-          build-venv/bin/pyinstaller -y --log-level WARN ports/probe/probe.spec
-          codesign --verify --deep --strict "dist/Handset Probe.app" && echo "signed whole"
-          du -sh "dist/Handset Probe.app"
-          prefix=$(brew --prefix); sudo mv "$prefix" "$prefix.away"  # what the app needs must be in it
-          env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" perl -e 'alarm 100; exec @ARGV' \
-            "dist/Handset Probe.app/Contents/MacOS/handset-probe" "$PWD/out-packaged" --seconds 5 --au --ready || true
-          /usr/bin/python3 ports/probe/summary.py out-packaged --must own-au-ready
+          "$PY" -m venv --system-site-packages build/venv
+          build/venv/bin/pip install --quiet pyinstaller
+          sh ports/package/package.sh "$PWD/build/venv/bin/python"
+          du -sh dist/Handset.app
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: ${{ matrix.os }}
-          path: |
-            out
-            out-packaged
-            logs
+        with: {name: mac-seen, path: "out\nlogs", retention-days: 5}
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.package
+        with: {name: mac-package, path: dist/*.dmg, retention-days: 5, compression-level: 0}
+
+  mac-tried:
+    if: always() && contains(inputs.only, 'mac') && inputs.package
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v4
+        with: {name: mac-package}
+      - name: Opened from its disk image, with no Homebrew
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/handset-dmg Handset-*.dmg
+          mkdir -p ~/Applications && cp -R /tmp/handset-dmg/Handset.app ~/Applications/ && hdiutil detach -quiet /tmp/handset-dmg
+          codesign --verify --deep --strict ~/Applications/Handset.app && echo "signed whole"
+          cp -R "$ANDROID_HOME/platform-tools" tools
+          prefix=$(brew --prefix); sudo mv "$prefix" "$prefix.away"
+          "$(which python3)" ports/probe/packaged.py ~/Applications/Handset.app/Contents/MacOS/Handset seen --adb tools
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "tried-${{ matrix.os }}", path: seen, retention-days: 5}
 
   windows:
     if: contains(inputs.only, 'windows')
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 18
     defaults:
       run:
         shell: msys2 {0}
@@ -84,31 +99,67 @@ jobs:
             mingw-w64-ucrt-x86_64-python-gobject mingw-w64-ucrt-x86_64-python-cairo
             mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base
             mingw-w64-ucrt-x86_64-gst-plugins-good mingw-w64-ucrt-x86_64-gst-plugins-bad
-            mingw-w64-ucrt-x86_64-gst-libav mingw-w64-ucrt-x86_64-pyinstaller
-      - name: The window, each decoder
+            mingw-w64-ucrt-x86_64-gst-libav mingw-w64-ucrt-x86_64-pyinstaller mingw-w64-ucrt-x86_64-nsis
+      - name: Handset's shared tests
+        run: python ports/probe/suite.py
+      - name: Its window, with a real adb
+        if: always()
         run: |
-          probe() { timeout 90 python ports/probe/probe.py out --seconds 5 "$@" > log.txt 2>&1 || tail -40 log.txt; mkdir -p logs; cat log.txt >> logs/all.txt; }
-          probe --decoder avdec_h264 --au --ready
-          probe --quick --decoder avdec_h264 --au
-          probe --quick --video phone-high --decoder avdec_h264 --au --ready
-          python ports/probe/summary.py out --must avdec_h264-au-ready
-      - name: Packaged, away from MSYS2
-        if: always() && inputs.packaged
+          mkdir -p logs
+          timeout 100 python ports/probe/probe.py out --seconds 4 --video phone-high --adb "$(cygpath -m "$ANDROID_HOME")/platform-tools/adb.exe" > logs/all.txt 2>&1 || tail -40 logs/all.txt
+          python ports/probe/summary.py out --must own-high-adb
+        env:
+          MSYS2_ENV_CONV_EXCL: ANDROID_HOME
+          ANDROID_HOME: ${{ env.ANDROID_HOME || 'C:\Android\android-sdk' }}
+      - name: The package
+        if: always() && inputs.package
         run: |
-          pyinstaller -y --log-level WARN ports/probe/probe.spec
-          du -sh "dist/Handset Probe"
-          env -i SYSTEMROOT="$SYSTEMROOT" TEMP="$TEMP" TMP="$TMP" USERPROFILE="$USERPROFILE" LOCALAPPDATA="$LOCALAPPDATA" \
-            APPDATA="$APPDATA" PATH="/c/Windows/system32:/c/Windows:/c/Windows/System32/WindowsPowerShell/v1.0" \
-            "dist/Handset Probe/handset-probe.exe" "$(cygpath -w "$PWD")\\out-packaged" --seconds 5 --au --ready || true
-          python ports/probe/summary.py out-packaged --must own-au-ready
+          sh ports/package/package.sh python
+          du -sh dist/Handset
+          du -k dist/Handset/_internal/* | sort -n | tail -25
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: windows
-          path: |
-            out
-            out-packaged
-            logs
+        with: {name: windows-seen, path: "out\nlogs", retention-days: 5}
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.package
+        with: {name: windows-package, path: dist/*.exe, retention-days: 5, compression-level: 0}
+
+  windows-tried:
+    if: always() && contains(inputs.only, 'windows') && inputs.package
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v4
+        with: {name: windows-package}
+      - name: Installed, opened, taken off
+        run: |
+          $setup = (Get-ChildItem Handset-*-Setup.exe).FullName
+          $took = Measure-Command { $script:done = Start-Process $setup /S -Wait -PassThru }
+          "installed ($($done.ExitCode)) in $([int]$took.TotalSeconds) s"
+          $place = "$env:LOCALAPPDATA\Programs\Handset"
+          Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Handset | Format-List DisplayName, DisplayVersion, EstimatedSize
+          Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Handset.lnk"
+          python ports\probe\packaged.py "$place\Handset.exe" seen --adb "$env:ANDROID_HOME\platform-tools"
+          $worked = $LASTEXITCODE
+          Copy-Item "$place\uninstall.exe" .
+          Start-Process .\uninstall.exe "/S _?=$place" -Wait
+          "left after uninstalling: " + ((Get-ChildItem $place -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 5).Name -join ", ")
+          if (Test-Path "$place\Handset.exe") { "it's still there"; exit 1 }
+          exit $worked
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "tried-${{ matrix.os }}", path: seen, retention-days: 5}
 
   helper:
     if: contains(inputs.only, 'helper')

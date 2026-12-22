@@ -1,0 +1,53 @@
+# PyInstaller: Handset as an app of its own, with the Python, GTK, libadwaita and GStreamer it needs
+# inside. Run from the checkout, after fetch.py and icons.py have filled build/parts (package.sh).
+import glob
+import os
+import platform
+import shutil
+import sys
+
+HERE = SPECPATH
+ROOT = os.path.dirname(os.path.dirname(HERE))
+PARTS = os.path.join(ROOT, "build", "parts")
+MAC = sys.platform == "darwin"
+sys.path.insert(0, ROOT)
+from handset import DEFAULT_APP_ID, VERSION  # noqa: E402
+
+# GStreamer's parts Handset asks for: the phones' pictures and sound, in and out.
+PLUGINS = ["app", "coreelements", "typefindfunctions", "videoconvertscale", "videoparsersbad", "libav",
+           "opus", "audioconvert", "audioresample", "autodetect"]
+PLUGINS += ["applemedia", "osxaudio"] if MAC else ["d3d11", "d3d12", "wasapi2", "wasapi", "directsound"]
+
+binaries = []
+if not MAC:
+    # GLib starts this one, beside itself, for the session's bus: how a second Handset finds the first.
+    binaries.append((shutil.which("gdbus"), "."))
+
+a = Analysis(
+    [os.path.join(HERE, "start.py")],
+    pathex=[ROOT],
+    binaries=binaries,
+    datas=[(os.path.join(ROOT, "handset", "look.css"), "handset"), (os.path.join(ROOT, "data", "icons"), "data/icons"),
+           (os.path.join(ROOT, "data", "handset-media.jar"), "data"), (os.path.join(ROOT, "LICENSE"), "."),
+           (glob.glob(os.path.join(PARTS, "scrcpy-server-v*"))[0], "data")],
+    hiddenimports=["gi.repository.Rsvg", "gi.repository.GstApp", "gi.repository.GstVideo", "gi.repository.GstAllocators",
+                   "gi.repository.GdkPixbuf", "cairo"]
+                  + [f"handset.{name[:-3]}" for name in os.listdir(os.path.join(ROOT, "handset"))
+                     if name.endswith(".py") and not name.startswith("__")],
+    hooksconfig={"gi": {"icons": ["Adwaita", "hicolor"], "themes": [], "languages": [],
+                        "module-versions": {"Gtk": "4.0", "Gdk": "4.0", "Gsk": "4.0", "Adw": "1"}},
+                 "gstreamer": {"include_plugins": PLUGINS}},
+    excludes=["tkinter", "gi.repository.GdkWayland"],
+)
+exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Handset", console=False,
+          icon=os.path.join(PARTS, "handset.icns" if MAC else "handset.ico"))
+collected = COLLECT(exe, a.binaries, a.datas, name="Handset")
+if MAC:
+    BUNDLE(collected, name="Handset.app", icon=os.path.join(PARTS, "handset.icns"), bundle_identifier=DEFAULT_APP_ID,
+           version=VERSION, info_plist={
+               "NSHighResolutionCapable": True,
+               "LSApplicationCategoryType": "public.app-category.utilities",
+               # What it's built on is what its libraries need at least.
+               "LSMinimumSystemVersion": platform.mac_ver()[0].split(".")[0] + ".0",
+               "NSLocalNetworkUsageDescription": "Handset looks for your phone on this Wi-Fi, and connects to it.",
+               "NSBonjourServices": ["_adb-tls-connect._tcp", "_adb-tls-pairing._tcp", "_adb._tcp"]})

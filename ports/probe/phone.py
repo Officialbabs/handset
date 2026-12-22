@@ -67,4 +67,5 @@ def scrcpy(command):
 fakeadb.scrcpy = scrcpy
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(newline="\n")  # as a phone's shell ends its lines, on Windows too
     sys.exit(fakeadb.main(sys.argv[1:]))
