@@ -1,0 +1,61 @@
+"""The tests' fake phone (tests/fakeadb.py), its screen a recording played back at its own speed
+instead of one encoded as it goes: the same stream on every system, and no encoder to install."""
+
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from tests import fakeadb  # noqa: E402
+
+live = fakeadb.scrcpy
+
+
+def packets(path):
+    with open(path, "rb") as file:
+        while len(head := file.read(12)) == 12:
+            flags, size = struct.unpack(">QI", head)
+            yield flags, file.read(size)
+
+
+def scrcpy(command):
+    options = dict(word.split("=", 1) for word in command.split()[4:] if "=" in word)
+    if options.get("list_apps") == "true" or options.get("video") == "false":
+        return live(command)
+    recorded = list(packets(os.environ["PROBE_VIDEO"]))
+    with open(os.path.join(fakeadb.HERE, f"forward_{options['scid']}")) as file:
+        server = socket.create_server(("127.0.0.1", int(file.read())))
+    video, _ = server.accept()
+    video.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    video.sendall(b"\0" + struct.pack(">I", 0x68323634))
+    control, _ = server.accept()
+
+    def listen():
+        with open(os.path.join(fakeadb.HERE, "control.bin"), "ab") as file:
+            while data := control.recv(4096):
+                file.write(data)
+                file.flush()
+
+    threading.Thread(target=listen, daemon=True).start()
+    if "new_display" in options:
+        print(f"[server] INFO: New display: 1080x2400/425 (id={fakeadb.new_display()})", flush=True)
+    video.sendall(struct.pack(">III", 0x80000000, *fakeadb.NATURAL))
+    due = time.monotonic()
+    try:
+        while True:
+            for flags, data in recorded:
+                video.sendall(struct.pack(">QI", flags, len(data)) + data)
+                due += 1 / 60
+                time.sleep(max(0, due - time.monotonic()))
+    except OSError:
+        return 0
+
+
+fakeadb.scrcpy = scrcpy
+
+if __name__ == "__main__":
+    sys.exit(fakeadb.main(sys.argv[1:]))

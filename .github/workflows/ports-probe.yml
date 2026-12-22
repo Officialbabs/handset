@@ -1,0 +1,139 @@
+# Runs Handset's own window on GitHub's Mac and Windows machines, against a fake phone playing a
+# recording (ports/probe), as it is and packaged; and builds the iPhone helper there.
+name: Mac and Windows probe
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "mac, windows, helper; or several (Mac minutes cost the most)"
+        default: "mac windows helper"
+      packaged:
+        description: "the packaged app too"
+        type: boolean
+        default: true
+concurrency:
+  group: probe-${{ inputs.only }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    if: contains(inputs.only, 'mac')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]  # macos-15 too, once this one works
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: GTK, libadwaita, GStreamer
+        run: |
+          brew install gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme
+          echo "PY=$(brew --prefix)/bin/$(basename "$(ls "$(brew --prefix)"/opt/pygobject3/lib | grep -E '^python3' | sort -V | tail -1)")" >> "$GITHUB_ENV"
+      - name: The window, each decoder
+        run: |
+          probe() { perl -e 'alarm 90; exec @ARGV' "$PY" ports/probe/probe.py out --seconds 5 "$@" > log.txt 2>&1 || tail -40 log.txt; mkdir -p logs; cat log.txt >> logs/all.txt; }
+          # In order: drawn by this machine's OpenGL, then in software, as it comes and made ready
+          GDK_DEBUG=opengl probe --quick --decoder vtdec --au --ready
+          export GSK_RENDERER=cairo
+          probe --quick --video phone-high --decoder vtdec --au --in-order --ready --label cairo
+          test -z "$ALL" || probe --quick --decoder vtdec --au --label cairo
+          probe --decoder vtdec --au --ready --label cairo
+          python3 ports/probe/summary.py out --must vtdec-au-ready-cairo
+      - name: Packaged, away from Homebrew
+        if: always() && inputs.packaged
+        run: |
+          "$PY" -m venv --system-site-packages build-venv
+          build-venv/bin/pip install --quiet pyinstaller
+          build-venv/bin/pyinstaller -y --log-level WARN ports/probe/probe.spec
+          codesign --verify --deep --strict "dist/Handset Probe.app" && echo "signed whole"
+          du -sh "dist/Handset Probe.app"
+          prefix=$(brew --prefix); sudo mv "$prefix" "$prefix.away"  # what the app needs must be in it
+          env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" perl -e 'alarm 100; exec @ARGV' \
+            "dist/Handset Probe.app/Contents/MacOS/handset-probe" "$PWD/out-packaged" --seconds 5 --au --ready || true
+          /usr/bin/python3 ports/probe/summary.py out-packaged --must own-au-ready
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            out
+            out-packaged
+            logs
+
+  windows:
+    if: contains(inputs.only, 'windows')
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libadwaita mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-python-gobject mingw-w64-ucrt-x86_64-python-cairo
+            mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-libav mingw-w64-ucrt-x86_64-pyinstaller
+      - name: The window, each decoder
+        run: |
+          probe() { timeout 90 python ports/probe/probe.py out --seconds 5 "$@" > log.txt 2>&1 || tail -40 log.txt; mkdir -p logs; cat log.txt >> logs/all.txt; }
+          probe --decoder avdec_h264 --au --ready
+          probe --quick --decoder avdec_h264 --au
+          probe --quick --video phone-high --decoder avdec_h264 --au --ready
+          python ports/probe/summary.py out --must avdec_h264-au-ready
+      - name: Packaged, away from MSYS2
+        if: always() && inputs.packaged
+        run: |
+          pyinstaller -y --log-level WARN ports/probe/probe.spec
+          du -sh "dist/Handset Probe"
+          env -i SYSTEMROOT="$SYSTEMROOT" TEMP="$TEMP" TMP="$TMP" USERPROFILE="$USERPROFILE" LOCALAPPDATA="$LOCALAPPDATA" \
+            APPDATA="$APPDATA" PATH="/c/Windows/system32:/c/Windows:/c/Windows/System32/WindowsPowerShell/v1.0" \
+            "dist/Handset Probe/handset-probe.exe" "$(cygpath -w "$PWD")\\out-packaged" --seconds 5 --au --ready || true
+          python ports/probe/summary.py out-packaged --must own-au-ready
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          path: |
+            out
+            out-packaged
+            logs
+
+  helper:
+    if: contains(inputs.only, 'helper')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-26, runs: aarch64-apple-darwin, targets: aarch64-apple-darwin x86_64-apple-darwin}
+          - {os: windows-2025, runs: x86_64-pc-windows-msvc, targets: x86_64-pc-windows-msvc}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it
+        run: |
+          for target in ${{ matrix.targets }}; do
+            rustup target add $target
+            cargo build --release --locked --target $target
+          done
+      - name: It starts, and says when there is no iPhone
+        run: |
+          helper=$(find target/${{ matrix.runs }}/release -maxdepth 1 \( -name handset-ios -o -name handset-ios.exe \))
+          ls -la "$helper"
+          "$helper" stream --udid 00000000-0000000000000000 < /dev/null || echo "exit $?"
