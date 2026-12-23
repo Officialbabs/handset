@@ -47,6 +47,8 @@ env["HANDSET_BACKGROUND"] = "1"  # though it isn't the everyday one (packaged fo
 report = {"system": sys.platform, "steps": [], "notes": [], "errors": []}
 began = time.monotonic()
 running = []
+alongside = Alongside(env, OUT, HANDSET, lambda *words: step(*words), report["errors"])  # where launchers and folders go
+alongside.before()
 
 
 def step(*words):
@@ -281,8 +283,6 @@ def main():
     if first.poll() is not None:
         report["errors"].append(f"it ended by itself ({first.returncode})")
     # Then with no window: what it does alongside.
-    alongside = Alongside(env, OUT, HANDSET, step, report["errors"])
-    alongside.before()
     if MAC:
         stop(first)
     without = handset("--background" if MAC else "--sync", name="alongside")

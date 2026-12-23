@@ -149,6 +149,12 @@ class Phone:
         text = message((2, title), (3, 2), (4, number), (5, size), (6, 1))
         self.send_sharing(qs.sharing(qs.INTRODUCTION, 2, message((2, [text]))))
 
+    def wait_for_ack(self):
+        """Until the receiver has answered a keep-alive, before anything else of its."""
+        ack = self.read()
+        assert ack.number(1) == qs.KEEP_ALIVE and (ack.message(6) or EMPTY).flag(1)
+        self.keep_alive_acks += 1
+
     def answer(self) -> int:
         return self.expect_sharing(qs.RESPONSE).message(3).number(1)
 
@@ -262,6 +268,7 @@ class Transfers(Loopback):
         self.assertEqual(offer.pin, phone.pin)
         self.assertRegex(offer.pin, r"^\d{4}$")
         phone.send(qs.keep_alive(False))  # while the person thinks
+        phone.wait_for_ack()
         offer.accept()
         offer.decline()  # the first answer wins
         self.assertEqual(phone.answer(), qs.ACCEPT)
