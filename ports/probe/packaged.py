@@ -159,6 +159,28 @@ def stop(process):
             process.kill()
 
 
+def opens_files():
+    """In the Finder's Open With, and never what a file opens with by itself."""
+    odd = os.path.join(OUT, "what.handsetprobe")
+    with open(odd, "wb") as file:
+        file.write(b"what")
+    script = f"""ObjC.import("AppKit");
+        const space = $.NSWorkspace.sharedWorkspace, file = $.NSURL.fileURLWithPath({json.dumps(odd)});
+        const all = space.URLsForApplicationsToOpenURL(file), first = space.URLForApplicationToOpenURL(file);
+        JSON.stringify([first.isNil() ? "" : first.path.js, all.js.map(url => url.path.js)])"""
+    subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/"
+                    "lsregister", "-f", HANDSET.partition("/Contents/")[0]], timeout=30)
+    said = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=30)
+    try:
+        first, all_ = json.loads(said.stdout.decode())
+    except ValueError:
+        report["errors"].append("what opens a file: " + said.stderr.decode(errors="replace"))
+        return
+    step("a strange file opens with:", first or "nothing", "- and may with:", all_)
+    if "Handset" in first or not any("Handset" in app for app in all_):
+        report["errors"].append("Handset should be among what may open a file, and never the first")
+
+
 def main():
     sys.stdout.reconfigure(errors="backslashreplace")
     adb_name = "adb.exe" if WINDOWS else "adb"
@@ -177,6 +199,8 @@ def main():
             report["errors"].append(report["check"]["Google's adb"])
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         report["errors"].append(f"--check: {error}\n{getattr(error, 'stderr', b'') or b''!r}")
+    if MAC:
+        opens_files()
     # Heard and answered through pipes, as its icon reader (Handset --sync-icons) must be.
     piped = subprocess.run([HANDSET, "--check", "-"], env=env, timeout=30, input="Zoë\n".encode(), stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL).stdout.decode("utf-8", "replace").strip()

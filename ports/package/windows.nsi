@@ -97,6 +97,7 @@ Section
   File /r "${FROM}\*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Handset.lnk" "$INSTDIR\Handset.exe"
+  CreateShortcut "$SENDTO\Nearby phone.lnk" "$INSTDIR\Handset.exe" "--send" ; the Explorer's Send to
   WriteRegStr HKCU "${ENTRY}" DisplayName "Handset"
   WriteRegStr HKCU "${ENTRY}" DisplayVersion "${VERSION}"
   WriteRegStr HKCU "${ENTRY}" DisplayIcon "$INSTDIR\Handset.exe"
@@ -119,5 +120,6 @@ Section Uninstall
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Handset.lnk"
+  Delete "$SENDTO\Nearby phone.lnk"
   DeleteRegKey HKCU "${ENTRY}"
 SectionEnd

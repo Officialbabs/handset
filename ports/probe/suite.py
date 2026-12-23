@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SHARED = ("adbtool", "adbwifi", "ams", "androidmedia", "apps", "body", "choose", "clipboard", "closing", "covers", "decoder", "deskparts", "discover", "finder",
+SHARED = ("adbtool", "adbwifi", "ams", "androidmedia", "apps", "background", "body", "choose", "clipboard", "closing", "covers", "decoder", "deskparts", "discover", "finder",
           "gestures", "keys", "launchers", "look", "notifications", "package", "pairing", "phonedav", "phones_window", "popout",
           "quickshare", "screenoff", "scrolling", "service", "sound",
           "sps", "system", "window_shape")

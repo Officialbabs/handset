@@ -53,6 +53,9 @@ if MAC:
     BUNDLE(collected, name="Handset.app", icon=os.path.join(PARTS, "handset.icns"), bundle_identifier=DEFAULT_APP_ID,
            version=VERSION, info_plist={
                "NSHighResolutionCapable": True,
+               # In the Finder's Open With, for any file, and never what opens one by itself: to a nearby phone.
+               "CFBundleDocumentTypes": [{"CFBundleTypeName": "File for a nearby phone", "CFBundleTypeRole": "Viewer",
+                                          "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.data"]}],
                "LSApplicationCategoryType": "public.app-category.utilities",
                # What it's built on is what its libraries need at least.
                "LSMinimumSystemVersion": platform.mac_ver()[0].split(".")[0] + ".0",

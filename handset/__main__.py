@@ -66,7 +66,8 @@ def say_on(on: bool):
 
 class App(Adw.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+                         | (Gio.ApplicationFlags.HANDLES_OPEN if system.NAME == "macOS" else Gio.ApplicationFlags(0)))
         from .window import load_settings, migrated
 
         self.settings = migrated(load_settings())
@@ -420,6 +421,10 @@ class App(Adw.Application):
             window.close()
         if not windows:
             say_on(False)
+
+    def do_open(self, files: list[Gio.File], _count: int, _hint: str):
+        """Files opened with Handset in the Finder: to a nearby phone, as `handset --send` has them."""
+        self.send_nearby([file.get_path() for file in files])
 
     def do_activate(self):
         """Opening Handset (its menu entry, its icon): its main window, in front, the phones a
