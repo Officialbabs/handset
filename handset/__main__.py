@@ -40,7 +40,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib  # noqa: E402
 
-from . import APP_ID, system  # noqa: E402
+from . import APP_ID, DEFAULT_APP_ID, system  # noqa: E402
 from .log import debug  # noqa: E402
 
 
@@ -75,6 +75,8 @@ class App(Adw.Application):
         self.sound = None  # each phone's sound, here or on it (sound.py)
         self.screen_off = None  # Android phones' own screens off while shown (screenoff.py)
         self.task_watches = {}  # adb serial → popout.TaskWatch, while its apps have windows
+        self.background = None  # on macOS, the sync in here too (background.Background)
+        self.one = None  # on macOS, what another Handset started hands its asking to (one.One)
         self.connect("shutdown", self._shutdown)
 
     def _shutdown(self, _app):
@@ -87,6 +89,14 @@ class App(Adw.Application):
             self.screen_off.stop()  # every phone's own screen on again
         for watch in self.task_watches.values():
             watch.stop()
+        if self.background:
+            self.background.stop()
+        if self.one:
+            self.one.stop()
+        if system.NAME != "Linux":
+            from .desk import gone
+
+            gone()
 
     def _settle(self, window):
         """A window's just opened: it's placed as soon as it shows, which its first drawing decides."""
@@ -127,7 +137,10 @@ class App(Adw.Application):
         from .screenoff import ScreenSwitch
 
         self.screen_off = ScreenSwitch(self)
-        start_if_needed()  # the phones' apps among the desk's, whether or not it ran at sign-in
+        if system.NAME == "macOS":
+            self._on_a_mac()
+        else:
+            start_if_needed()  # the phones' apps among the desk's, whether or not it ran at sign-in
         action = Gio.SimpleAction.new("new-window", None)
         action.connect("activate", lambda *_a: self.open_window(new=True))
         self.add_action(action)
@@ -136,6 +149,35 @@ class App(Adw.Application):
         action.connect("activate", lambda *_a: self.show_phones())
         self.add_action(action)
         self.set_accels_for_action("app.phones", [system.shortcut("<Control>comma")])
+
+    def _on_a_mac(self):
+        """What a Mac's apps do: stay in the menu bar without a window (and be in the Dock while
+        there's one), quit from their menu, come forward when they're opened again."""
+        from . import macapp
+        from .appsync import take_lock
+
+        for name, act in (("quit", self.quit), ("preferences", self.show_phones)):  # the app menu's, by GTK's names
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda *_a, act=act: act())
+            self.add_action(action)
+        self.set_accels_for_action("app.quit", ["<Meta>q"])
+        macapp.on_reopen(self.show_phones)
+        if self.one:
+            self.one.listen(self._command_line)
+        if APP_ID != DEFAULT_APP_ID and not os.environ.get("HANDSET_BACKGROUND"):
+            return  # a copy being tried: the real one keeps the desk (HANDSET_BACKGROUND: this one, then)
+        if "background" not in system.HAS or not (held := take_lock()):
+            return
+        from . import apps
+        from .background import Background
+
+        self.background_lock = held  # held as long as this runs: `handset --receive` looks whether it is
+        self.hold()
+        apps.opener = self._command_line
+        self.background = Background(self.quit)
+        self.background.start()
+        self.connect("window-added", lambda *_a: macapp.in_dock(True))
+        self.connect("window-removed", lambda *_a: self.get_windows() or macapp.in_dock(False))
 
     # ---- Which window shows which phone -----------------------------------------------------
 
@@ -328,6 +370,14 @@ class App(Adw.Application):
                 sys.last_exc = None
 
     def _command_line(self, args: list[str]) -> int:
+        if "--background" in args and self.background:  # at sign-in, on macOS: no window
+            from .macapp import in_dock
+
+            in_dock(bool(self.get_windows()))
+            return 0
+        if args[:1] == ["--send"]:  # from another Handset (one.py), its files' whole paths
+            self.send_nearby(args[1:])
+            return 0
         if "--phone" in args:
             index = args.index("--phone")
             if index + 1 < len(args):
@@ -360,6 +410,9 @@ class App(Adw.Application):
         so), only the word that it's on goes."""
         from .phones import PhonesWindow
 
+        if self.background:
+            self.quit()
+            return
         for window in [w for w in self.get_windows() if isinstance(w, PhonesWindow)]:
             window.close()
         windows = self.handset_windows()
@@ -411,6 +464,15 @@ def main(argv=None) -> int:
 
         forget_all()
         return 0
+    if system.NAME == "macOS":
+        from .one import One
+
+        one = One()
+        if one.hand_over([argv[1], *map(os.path.abspath, argv[2:])] if argv[1:2] == ["--send"] else argv[1:]):
+            return 0
+        app = App()
+        app.one = one
+        return app.run(argv)
     return App().run(argv)
 
 

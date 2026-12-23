@@ -71,18 +71,21 @@ async fn plugged(udid: &str, wait: Duration) -> Fallible<UsbmuxdDevice> {
     }
 }
 
+/// This computer's name, and `machine_id`'s id: on macOS and Windows Handset says both (HANDSET_COMPUTER,
+/// HANDSET_COMPUTER_ID), as neither has them in a file.
 fn host_name() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/hostname")
+    std::env::var("HANDSET_COMPUTER")
+        .or_else(|_| std::fs::read_to_string("/proc/sys/kernel/hostname"))
         .map(|name| name.trim().to_string())
         .ok()
         .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Linux".into())
+        .unwrap_or_else(|| if cfg!(target_os = "linux") { "Linux" } else { "Computer" }.into())
 }
 
 /// This computer's own id (its machine id), so its pairing is its own and not every computer's
 /// with the same name.
 fn machine_id() -> String {
-    std::fs::read_to_string("/etc/machine-id").map(|id| id.trim().to_string()).unwrap_or_else(|_| host_name())
+    std::env::var("HANDSET_COMPUTER_ID").or_else(|_| std::fs::read_to_string("/etc/machine-id")).map(|id| id.trim().to_string()).unwrap_or_else(|_| host_name())
 }
 
 async fn trust(udid: &str) -> Fallible<()> {

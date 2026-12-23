@@ -1,0 +1,4 @@
+# The C runtime inside the program: a PC needn't have Microsoft's installed. Cargo reads this only
+# when it's run from this folder.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

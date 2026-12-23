@@ -122,7 +122,7 @@ class AppsDialog(Adw.Dialog):
             pin = Gtk.ToggleButton(icon_name="view-pin-symbolic", valign=Gtk.Align.CENTER,
                                    active=apps.is_pinned(self.phone.id, app))
             pin.add_css_class("flat")
-            pin.set_visible("launchers" in system.HAS)
+            pin.set_visible("launchers" in system.HAS and system.DOCK_PINS)
             self._pin_tip(pin)
             pin.connect("toggled", self._pin_toggled, name, app)
             row.add_suffix(pin)

@@ -12,9 +12,11 @@ import os
 import queue
 import socket
 import struct
+import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from gi.repository import GLib
@@ -681,6 +683,61 @@ class Finding(unittest.TestCase):
         self.assertEqual(finder.start(), "Avahi isn't answering, so phones on the network can't be found")
         self.assertEqual(bus.unsubscribed, 1)
         finder.stop()
+
+
+class OnTheHelpersNetwork(unittest.TestCase):
+    """The same finding and announcing where Handset's helper looks round the network, not Avahi: two
+    of a stand-in for it, joined by a file."""
+
+    HELPER = """#!{python}
+import json, sys, threading, time
+ground, asked = {ground!r}, []
+def tell(event): print(json.dumps(event), flush=True)
+def browse(kind):
+    seen = 0
+    while True:
+        lines = open(ground, encoding="utf-8").read().splitlines()
+        for line in lines[seen:]: tell(json.loads(line))
+        seen = len(lines); time.sleep(0.02)
+mine = []
+for line in sys.stdin:
+    said = json.loads(line)
+    if said["op"] == "browse": threading.Thread(target=browse, args=(said["kind"],), daemon=True).start()
+    if said["op"] == "announce":
+        mine.append(said["name"])
+        with open(ground, "a", encoding="utf-8") as file:
+            file.write(json.dumps({{"event": "found", "kind": said["kind"], "name": said["name"], "port": said["port"],
+                                   "addresses": ["fe80::1%2", "192.168.1.9"], "text": said["text"]}}) + "\\n")
+for name in mine:
+    with open(ground, "a", encoding="utf-8") as file: file.write(json.dumps({{"event": "lost", "name": name}}) + "\\n")
+"""
+
+    @unittest.skipIf(sys.platform == "win32", "the stand-in is a script")
+    def test_found_and_lost(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ground, helper = os.path.join(folder, "ground"), os.path.join(folder, "helper")
+            open(ground, "w").close()
+            with open(helper, "w") as file:
+                file.write(self.HELPER.format(python=sys.executable, ground=ground))
+            os.chmod(helper, 0o755)
+            found, lost = [], []
+            with mock.patch.dict(os.environ, {"HANDSET_IOS_HELPER": helper}):
+                finder, network = qs.NetworkFinder(found.append, lost.append, trigger=False), qs.OnNetwork()
+                self.assertIsNone(finder.start())
+                self.assertIsNone(network.announce(41234, b"PX01", "Sam’s PC"))
+                self.wait(lambda: found)
+                self.assertEqual(found, [qs.Found("PX01", "Sam’s PC", "laptop", "192.168.1.9", 41234)])
+                network.withdraw()
+                self.wait(lambda: lost)
+                self.assertEqual(lost, ["PX01"])
+                finder.stop()
+
+    @staticmethod
+    def wait(true):
+        end = time.monotonic() + 5
+        while not true() and time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+            time.sleep(0.005)
 
 
 class Protobuf(unittest.TestCase):

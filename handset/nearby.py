@@ -53,6 +53,9 @@ def shown_words(until: float, now: float | None = None, airdrop: bool = True) ->
     return f"{max(1, int(-(-left // 60)))} min left"
 
 
+heard: list[Callable[[], object]] = []  # told in this process whenever that changes
+
+
 def say_shown(until: float | None, airdrop: bool = True):
     """Visible until `until`, or not (None), in the runtime folder's two files; `airdrop`: with
     AirDrop too, not Quick Share alone."""
@@ -67,12 +70,16 @@ def say_shown(until: float | None, airdrop: bool = True):
             os.unlink(shown)
     except (OSError, GLib.Error) as error:
         debug("the Control Center's switch wasn't told:", error)
+    for each in list(heard):
+        each()
 
 
 def computer_name() -> str:
     """The name phones show for this computer: its pretty name if it has one (hostnamectl
     --pretty), else its person's, as Apple and Google name theirs ("Sam’s Laptop"), else its
     host name."""
+    if system.NAME != "Linux":
+        return system.computer_name()
     try:
         with open("/etc/machine-info") as file:
             for line in file:
@@ -82,7 +89,7 @@ def computer_name() -> str:
                         return pretty
     except OSError:
         pass
-    import pwd  # (Linux's and macOS's)
+    import pwd
 
     try:
         person = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].split()[0]
@@ -168,6 +175,18 @@ class Notifier:
         answer = self.waiting.pop(parameters.unpack()[0], None)
         if answer:
             answer("closed")
+
+
+def notifier():
+    """Whatever asks the person here: the desk's notifications, or (macOS, Windows) desk.py's; None
+    where there's nothing to ask with."""
+    if system.NAME == "Linux":
+        return Notifier()
+    from . import desk
+    from .deskparts import Asker
+
+    here = desk.here()
+    return Asker(here) if here else None
 
 
 class Nearby:
@@ -257,7 +276,7 @@ class Nearby:
     def _notifier(self):
         if self.notifier is None:
             try:
-                self.notifier = Notifier()
+                self.notifier = notifier()
             except GLib.Error as error:
                 debug("no notifications for nearby phones:", error.message)
 
@@ -366,6 +385,8 @@ class Nearby:
 
 def _show_in_folder(path: str):
     """The file selected in the file manager (FileManager1, which most offer), else its folder opened."""
+    if system.show_in_folder(path):
+        return
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         bus.call_sync("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1",
@@ -376,6 +397,8 @@ def _show_in_folder(path: str):
 
 
 def _airdrop(nearby: Nearby, seconds: int):
+    if system.NAME != "Linux":
+        return None  # a Mac receives AirDrop by itself, and a PC's Wi-Fi can't
     from . import airdrop
 
     receiver = airdrop.AirDrop(nearby.name, nearby.folder, lambda offer: nearby.offered("airdrop", offer),
@@ -393,7 +416,7 @@ def _quickshare(nearby: Nearby):
         # Announced on the network only: phones look there when they share. The Bluetooth trigger
         # is for waking phones to receive, and would tell people nearby that something is sharing.
         receiver = quickshare.Receiver(nearby.name, nearby.folder, lambda offer: nearby.offered("quickshare", offer),
-                                       nearby.done, port=port, announcers=[quickshare.Avahi()])
+                                       nearby.done, port=port, announcers=[quickshare.announcer()])
         problem = receiver.start()
         if problem is None:
             return receiver

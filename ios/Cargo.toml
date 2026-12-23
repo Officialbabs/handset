@@ -17,6 +17,8 @@ futures = "0.3"
 flate2 = "1"
 plist = "1"
 mdns-sd = "0.19"
+# This computer's networks: already in the build through mdns-sd.
+if-addrs = "0.15"
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "io-std", "signal", "sync", "fs"] }
 uuid = { version = "1", features = ["v4"] }

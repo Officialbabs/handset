@@ -8,7 +8,8 @@ import socket
 import subprocess
 
 NAME = "Windows"
-HAS = frozenset()
+HAS = frozenset({"notifications", "background", "auto_pause", "launchers", "files_folder", "nearby", "iphone",
+                 "bluetooth"})
 DECODERS = {"h264": ("d3d12h264dec", "d3d11h264dec", "avdec_h264", "openh264dec"),
             "h265": ("d3d12h265dec", "d3d11h265dec", "avdec_h265", "libde265dec")}
 WHOLE_PICTURES = True  # Direct3D's decoders wait as macOS's do (mac.py)
@@ -16,10 +17,15 @@ CLIPBOARD_ANYTIME = True
 WINDOW_BUTTONS_FIRST = False
 SANS = '"Segoe UI"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = "windows"
+DOCK_PINS = False  # the taskbar takes what the person pins to it
+EXE = ".exe"
+IPHONES_NEED = "Get Apple Devices from the Microsoft Store first: iPhones are reached through it"
 # Where Apple's own service (Apple Devices, or iTunes) listens for programs that work an iPhone.
 USBMUXD = ("127.0.0.1", 27015)
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 SPI_GETWORKAREA = 0x30
+BELOW_NORMAL = 0x4000  # a priority class
+SIGN_IN = r"Software\Microsoft\Windows\CurrentVersion\Run"  # what starts at sign-in, in the person's registry
 SWP_MOVE_ONLY = 0x01 | 0x04 | 0x10  # its size, its place among the others and what's in front as they are
 # Names Windows keeps for devices, whatever comes after a dot.
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
@@ -132,10 +138,61 @@ def lock(file) -> bool:
     return True
 
 
+def nice():
+    kernel = ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), BELOW_NORMAL)
+
+
+def show_in_folder(path: str) -> bool:
+    """The Explorer reads its command line its own way: the path in quotes after the comma."""
+    try:
+        subprocess.Popen(f'explorer.exe /select,"{os.path.normpath(path)}"')
+    except OSError:
+        return False
+    return True
+
+
+def computer_name() -> str:
+    return socket.gethostname() or os.environ.get("COMPUTERNAME") or "PC"
+
+
+def starts_at_sign_in() -> bool | None:
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, SIGN_IN) as key:
+            return bool(winreg.QueryValueEx(key, "Handset")[0])
+    except OSError:
+        return False
+
+
+def start_at_sign_in(wanted: bool, command: list[str]):
+    import winreg
+
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, SIGN_IN) as key:
+        if wanted:
+            winreg.SetValueEx(key, "Handset", 0, winreg.REG_SZ, subprocess.list2cmdline(command))
+        else:
+            try:
+                winreg.DeleteValue(key, "Handset")
+            except FileNotFoundError:
+                pass
+
+
 def usbmuxd(timeout: float | None) -> socket.socket:
     sock = socket.create_connection(USBMUXD, timeout=2)
     sock.settimeout(timeout)
     return sock
+
+
+def iphones() -> bool:
+    """Whether Apple's iPhone service is on this computer, and running."""
+    try:
+        usbmuxd(1).close()
+    except OSError:
+        return False
+    return True
 
 
 def missing(_words: str) -> str:
@@ -153,7 +210,10 @@ def said(keys: str) -> str:
 
 def prepare():
     """adb and the rest are console programs, and Windows opens a black window for each one an app
-    without a console starts, unless it's told not to."""
+    without a console starts, unless it's told not to. And the Handset already open may come in front
+    when this one, started by the person, hands over to it."""
+    if hasattr(ctypes, "windll"):
+        ctypes.windll.user32.AllowSetForegroundWindow(ctypes.c_uint32(-1))  # any program
     if getattr(subprocess.Popen, "handset_quiet", False):
         return
     start = subprocess.Popen.__init__

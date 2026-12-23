@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import subprocess
 import threading
 from collections.abc import Callable
@@ -265,6 +266,22 @@ def sha256(path: str) -> str:
     return digest.hexdigest()
 
 
+def this_computer() -> dict[str, str] | None:
+    """What the helper is told of this computer where it can't read it (macOS, Windows): its name,
+    and an id of its own that Handset keeps, by which an iPhone tells it from others."""
+    if system.NAME == "Linux":
+        return None
+    path = os.path.join(system.config_dir(), "handset", "computer-id")
+    try:
+        with open(path) as file:
+            ident = file.read().strip()
+    except OSError:
+        ident = secrets.token_hex(16)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        GLib.file_set_contents(path, ident.encode())
+    return {**os.environ, "HANDSET_COMPUTER": system.computer_name(), "HANDSET_COMPUTER_ID": ident}
+
+
 class IPhoneStep:
     """One step of setting an iPhone up, run by the helper: `on_event(event)` for each thing it
     says ({"event": "waiting"|"done"|"error"|"status", "message": …}), on the main loop."""
@@ -285,7 +302,7 @@ class IPhoneStep:
     def _run(self):
         try:
             process = subprocess.Popen(self.command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.PIPE, text=True)
+                                       stderr=subprocess.PIPE, text=True, env=this_computer())
         except OSError as error:
             GLib.idle_add(self.on_event, {"event": "error", "message": str(error)})
             return

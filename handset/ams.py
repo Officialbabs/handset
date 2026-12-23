@@ -22,6 +22,7 @@ AMS = "89d3502b-0f36-433a-8ef4-c502ad55f8dc"
 REMOTE_COMMAND = "9b3c81d8-57b1-4a8a-b8df-0e56f7ca51c2"
 ENTITY_UPDATE = "2f7cabce-808d-411f-9a0c-bb92ba96c102"
 ENTITY_ATTRIBUTE = "c6b2f38c-23ab-46d8-a6ab-a3a870bbd5d7"
+AMS_CHARS = frozenset({REMOTE_COMMAND, ENTITY_UPDATE, ENTITY_ATTRIBUTE})
 
 PLAYER, QUEUE, TRACK = 0, 1, 2
 NAME, PLAYBACK = 0, 1  # the player's
@@ -90,6 +91,9 @@ class Writes:
         except GLib.Error as error:
             ok = False
             debug("a Bluetooth write didn't go:", error.message)
+        self._over(path, ok)
+
+    def _over(self, path: str, ok: bool):
         queue = self.pending.get(path) or []
         then = queue.pop(0)[1] if queue else None
         if queue:
@@ -124,6 +128,11 @@ class Ams:
         self.detach()
         self.chars = chars
         debug("the iPhone's now playing follows")
+        self._follow()
+
+    def _follow(self):
+        """Its updates on, then what they're to be of."""
+        chars = self.chars
         for uuid in (REMOTE_COMMAND, ENTITY_UPDATE):
             self.bus.call("org.bluez", chars[uuid], GATT, "StartNotify", None, None, Gio.DBusCallFlags.NONE, 10000,
                           None, self._started, uuid)
@@ -173,8 +182,12 @@ class Ams:
             if "InProgress" not in error.message:  # BlueZ's "subscribed already" is as good as done
                 debug("the iPhone's now playing didn't start:", error.message)
                 return
+        if uuid == ENTITY_UPDATE:
+            self._ask_updates()
+
+    def _ask_updates(self):
         path = self.chars.get(ENTITY_UPDATE)
-        if uuid == ENTITY_UPDATE and path:
+        if path:
             # Asked for once its updates are on (it refuses before): its values come at once, then
             # each change.
             self.writes.write(path, bytes([PLAYER, NAME, PLAYBACK]))
@@ -188,16 +201,22 @@ class Ams:
 
         def read(ok: bool):
             if ok and self.chars.get(ENTITY_ATTRIBUTE) == path:
-                self.bus.call("org.bluez", path, GATT, "ReadValue", GLib.Variant("(a{sv})", ({},)), None,
-                              Gio.DBusCallFlags.NONE, 10000, None, self._read, (entity, attribute))
+                self._read_from(path, (entity, attribute))
 
         self.writes.write(path, bytes([entity, attribute]), read)
+
+    def _read_from(self, path: str, key: tuple[int, int]):
+        self.bus.call("org.bluez", path, GATT, "ReadValue", GLib.Variant("(a{sv})", ({},)), None,
+                      Gio.DBusCallFlags.NONE, 10000, None, self._read, key)
 
     def _read(self, bus, result, key):
         try:
             value = bytes(bus.call_finish(result).unpack()[0])
         except GLib.Error:
             return
+        self._whole(key, value)
+
+    def _whole(self, key: tuple[int, int], value: bytes):
         self.values[key] = value.decode(errors="replace")
         self._later()
 

@@ -360,9 +360,9 @@ def switch(phone_id: str, facing: str | None):
     subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, timeout=10)
     if facing not in FACINGS:
         return
-    from .apps import launcher
+    from .apps import command
 
-    args = [launcher(), "--webcam", phone_id] + (["--front"] if facing == "front" else [])
+    args = [*command(), "--webcam", phone_id] + (["--front"] if facing == "front" else [])
     try:
         subprocess.run(["systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}",
                         "--description=A phone's camera as a webcam (Handset)"] + args,

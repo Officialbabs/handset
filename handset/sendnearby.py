@@ -14,12 +14,14 @@ from collections.abc import Callable
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import look, nearby
+from . import look, nearby, system
 from .log import debug
 
 LOOK_S = 1800  # how long the window looks for phones (and holds the AirDrop radio) at most
 HINT = ("iPhones show up with AirDrop set to Everyone for 10 minutes, and Android phones with Quick "
         "Share's visibility set to Everyone. Their screens need to be on.")
+if system.NAME != "Linux":  # AirDrop is macOS's own there, in its own window, and Windows has none
+    HINT = "Android phones show up with Quick Share's visibility set to Everyone. Their screens need to be on."
 
 
 def files_words(paths: list[str]) -> tuple[str, str]:
@@ -108,6 +110,13 @@ class SendWindow(Adw.ApplicationWindow):
         self.looking.add_prefix(self.looking_spinner)
         self.devices.add(self.looking)
         self.page.body.append(self.devices)
+        if system.NAME == "macOS":
+            iphones = Adw.PreferencesGroup(title="iPhones and other Macs")
+            row = Adw.ActionRow(title="Send with AirDrop", use_markup=False, activatable=True)
+            row.add_css_class("ada-act")
+            row.connect("activated", lambda _r: self._macs_airdrop())
+            iphones.add(row)
+            self.page.body.append(iphones)
         self.toasts = Adw.ToastOverlay(child=self.page.view)
         self.set_content(self.toasts)
 
@@ -157,10 +166,21 @@ class SendWindow(Adw.ApplicationWindow):
 
     # ---- Looking -------------------------------------------------------------------------------
 
+    def _macs_airdrop(self):
+        """macOS's own AirDrop window, with these files."""
+        from .macapp import airdrop
+
+        if not self.paths:
+            self.choose()
+        elif not airdrop(self.paths):
+            self.say("Couldn't open AirDrop: turn on Wi-Fi and Bluetooth")
+
     def _start(self):
         from . import airdrop
 
-        if airdrop.available():
+        if system.NAME != "Linux":
+            pass
+        elif airdrop.available():
             finder = airdrop.Finder(self.name, lambda f: GLib.idle_add(self._found, "airdrop", f, ""),
                                     lambda found_id: GLib.idle_add(self._lost, "airdrop", found_id),
                                     lambda why: GLib.idle_add(self._down, "airdrop", why))
@@ -174,7 +194,7 @@ class SendWindow(Adw.ApplicationWindow):
         try:
             from . import quickshare
 
-            finder = quickshare.Finder(lambda f: GLib.idle_add(self._found, "quickshare", f, f.kind),
+            finder = quickshare.finder(lambda f: GLib.idle_add(self._found, "quickshare", f, f.kind),
                                        lambda found_id: GLib.idle_add(self._lost, "quickshare", found_id))
             problem = finder.start()
         except ImportError as error:

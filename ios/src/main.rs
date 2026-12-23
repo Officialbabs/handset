@@ -42,6 +42,7 @@
 //!     handset-ios clipboard --udid UDID [--pairing FILE] [--address IP] [--verbose]
 //!     handset-ios files --udid UDID [--pairing FILE] [--address IP] [--verbose]
 //!     handset-ios setup STEP --udid UDID [--images FOLDER] [--out FILE]   (setup.rs)
+//!     handset-ios network, handset-ios networks                           (network.rs)
 
 use std::error::Error;
 use std::io::Write;
@@ -78,6 +79,7 @@ use tokio::io::AsyncBufReadExt;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
+mod network;
 mod setup;
 
 type Fallible<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -1867,6 +1869,19 @@ fn screen_offer(call_id: &str, call: &CallInfoBlob, blob: &[u8]) -> Fallible<Vec
 
 #[tokio::main]
 async fn main() {
+    // The ones that are about this computer's network, not about a phone.
+    let own = match std::env::args().nth(1).as_deref() {
+        Some("network") => Some(network::serve()),
+        Some("networks") => Some(network::networks()),
+        _ => None,
+    };
+    if let Some(done) = own {
+        if let Err(why) = done {
+            say(json!({"event": "error", "message": why.to_string()}));
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
     let options = match options() {
         Ok(options) => options,
         Err(why) => {

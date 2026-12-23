@@ -27,6 +27,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -54,6 +55,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The helper, as install.sh puts it, or as `cargo build --release` leaves it in the checkout.
 HELPER_PLACES = (os.path.expanduser("~/.local/lib/handset/handset-ios"),
                  os.path.join(HERE, "ios", "target", "release", "handset-ios"))
+if system.NAME != "Linux":  # in Handset's package
+    HELPER_PLACES = (os.path.join(getattr(sys, "_MEIPASS", HERE), "handset-ios" + system.EXE), *(
+        place + system.EXE for place in HELPER_PLACES[1:]))
 # The pairings that let an iPhone be reached over Wi-Fi, by its UDID: the ones Ada's desktop
 # made, then Handset's own.
 CONFIG = system.config_dir()
@@ -181,7 +185,7 @@ def open_link(udid: str, address: str | None, model: str = "") -> Link | str:
     """The helper and the phone's pairing, or why the iPhone can't be shown, in words."""
     helper = helper_binary()
     if not helper:
-        return "Handset's iPhone helper isn't built yet: run ./install.sh in Handset's folder."
+        return system.missing("Handset's iPhone helper isn't built yet: run ./install.sh in Handset's folder.")
     from .service import choices
 
     if udid in choices()[1]:
@@ -195,9 +199,16 @@ def open_link(udid: str, address: str | None, model: str = "") -> Link | str:
 
 
 def local_networks() -> list:
-    """This computer's IPv4 networks now (192.168.18.0/24, say), from `ip`."""
+    """This computer's IPv4 networks now (192.168.18.0/24, say), from `ip`; where there's none, from
+    Handset's helper."""
     import ipaddress
 
+    if system.NAME != "Linux":
+        try:
+            said = subprocess.run([helper_binary() or "", "networks"], capture_output=True, timeout=3).stdout
+            return [ipaddress.ip_interface(on).network for on in json.loads(said)["networks"]]
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            return []
     try:
         listed = subprocess.run(["ip", "-o", "-4", "addr", "show", "scope", "global"], capture_output=True,
                                 text=True, timeout=3).stdout

@@ -1,8 +1,10 @@
 """Services on the local network, by whichever way this system has: Avahi's on Linux (avahi.py), adb's
-own look elsewhere (AdbBrowser). Handset asks it for Android phones with Wireless debugging on."""
+own look elsewhere (AdbBrowser). Handset asks it for Android phones with Wireless debugging on. For
+Quick Share, which adb knows nothing of, Handset's iPhone helper looks and announces there (Network)."""
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import threading
@@ -77,9 +79,73 @@ class AdbBrowser:
         return GLib.SOURCE_REMOVE
 
 
+class Network:
+    """The helper on the local network (ios/src/network.rs), for as long as it's wanted: browse(kind)
+    has `on_event` hear {"event": "found", "name", "addresses", "port", "text"} and {"event":
+    "lost", "name"} on the main loop; announce() shows a service of this computer's to others."""
+
+    def __init__(self, on_event: Callable[[dict], None] = lambda _event: None):
+        self.on_event = on_event
+        self.process: subprocess.Popen | None = None
+
+    def start(self) -> str | None:
+        """None, or why not in words."""
+        from .iphone import helper_binary
+
+        helper = helper_binary()
+        if not helper:
+            return system.missing("Handset's helper isn't built yet: run ./install.sh in Handset's folder.")
+        try:
+            self.process = subprocess.Popen([helper, "network"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL)
+        except OSError as error:
+            return f"Handset's helper didn't start: {error}"
+        threading.Thread(target=self._read, args=(self.process,), daemon=True, name="network").start()
+        return None
+
+    def browse(self, kind: str):
+        self._ask(op="browse", kind=kind)
+
+    def announce(self, kind: str, name: str, port: int, text: dict[str, str]):
+        self._ask(op="announce", kind=kind, name=name, port=port, text=text)
+
+    def stop(self):
+        """What it announced is taken back as it goes."""
+        process, self.process = self.process, None
+        if process:
+            try:
+                process.stdin.close()
+                process.wait(timeout=3)
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+
+    def _ask(self, **command):
+        if self.process:
+            try:
+                self.process.stdin.write(json.dumps(command).encode() + b"\n")
+                self.process.stdin.flush()
+            except OSError as error:
+                debug("the network helper ended:", error)
+
+    def _read(self, process: subprocess.Popen):
+        for line in process.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("event") == "error":
+                debug("the network:", event.get("message"))
+            GLib.idle_add(self._heard, process, event)
+
+    def _heard(self, process: subprocess.Popen, event: dict):
+        if process is self.process:
+            self.on_event(event)
+        return GLib.SOURCE_REMOVE
+
+
 if system.NAME == "Linux":
     from .avahi import Browser
 else:
     Browser = AdbBrowser
 
-__all__ = ["AdbBrowser", "Browser", "parse_services"]
+__all__ = ["AdbBrowser", "Browser", "Network", "parse_services"]

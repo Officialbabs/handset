@@ -224,6 +224,8 @@ class IPhonePage(Adw.NavigationPage):
         self.show_row.connect("clicked", lambda _b: self.phone and self.dialog.show(self.phone))
         page.foot(self.show_row)  # at the foot, the primary last
         self.set_child(page.view)
+        if not system.iphones():
+            self._set("plug", "problem", system.IPHONES_NEED)
 
     def stop(self):
         if self.running:
@@ -259,7 +261,8 @@ class IPhonePage(Adw.NavigationPage):
 
         helper = helper_binary()
         if not helper or not self.phone:
-            self._set(step, "problem", "Couldn't set up: Handset's iPhone helper isn't built. Run ./install.sh in its folder")
+            self._set(step, "problem", system.missing(
+                "Couldn't set up: Handset's iPhone helper isn't built. Run ./install.sh in its folder"))
             return
         extra = []
         if step == "ddi":

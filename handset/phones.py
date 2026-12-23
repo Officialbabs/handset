@@ -52,7 +52,10 @@ def autostart_path() -> str:
 
 
 def starts_at_sign_in() -> bool:
-    """Whether the sync starts at sign-in: its autostart entry is there and not hidden."""
+    """Whether the sync starts at sign-in: its autostart entry is there and not hidden (on macOS and
+    Windows, whatever they keep of it)."""
+    if system.NAME != "Linux":
+        return bool(system.starts_at_sign_in())
     entry = GLib.KeyFile()
     try:
         entry.load_from_file(autostart_path(), GLib.KeyFileFlags.KEEP_COMMENTS)
@@ -66,6 +69,11 @@ def starts_at_sign_in() -> bool:
 
 def start_at_sign_in(wanted: bool) -> bool:
     """Hides or shows the sync's autostart entry (install.sh makes it); False when there's none."""
+    if system.NAME != "Linux":
+        from .apps import command
+
+        system.start_at_sign_in(wanted, [*command(), "--sync"])
+        return True
     entry = GLib.KeyFile()
     try:
         entry.load_from_file(autostart_path(), GLib.KeyFileFlags.KEEP_COMMENTS)
@@ -126,10 +134,17 @@ def packaged_checks() -> list[tuple[str, bool, str]]:
     from .decoder import hardware
 
     adb, version, gpu = android.adb_binary(), android.scrcpy_version(), hardware("h264")
-    return [("Android phones", bool(adb), "adb is here" if adb else "Get adb from Google to reach Android phones"),
-            ("Android apps and sound", bool(version), f"scrcpy {version} is here" if version else system.missing("")),
-            ("Video on the graphics card", gpu, "The phones' pictures are decoded by the graphics card" if gpu else
-             "This computer's processor decodes the phones' pictures")]
+    found = [("Android phones", bool(adb), "adb is here" if adb else "Get adb from Google to reach Android phones"),
+             ("Android apps and sound", bool(version), f"scrcpy {version} is here" if version else system.missing(""))]
+    if "iphone" in system.HAS:
+        from .iphone import helper_binary
+
+        there, helper = system.iphones(), helper_binary()
+        found.append(("iPhones", bool(there and helper), system.missing("") if not helper else
+                      "Apple's iPhone service is running" if there else system.IPHONES_NEED))
+    found.append(("Video on the graphics card", gpu, "The phones' pictures are decoded by the graphics card" if gpu else
+                  "This computer's processor decodes the phones' pictures"))
+    return found
 
 
 def phone_picture(phone: Phone, size: int, **props) -> Gtk.Image:
@@ -198,7 +213,7 @@ class BluetoothState:
         self.signals: list[int] = []
         self.timer = 0
         self.bus = None
-        if "bluetooth" not in system.HAS:
+        if "bluetooth" not in system.HAS or system.NAME != "Linux":
             return
         try:
             self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
@@ -461,7 +476,7 @@ class PhonesWindow(Adw.ApplicationWindow):
             row = Adw.SwitchRow(title=title, subtitle=subtitle, active=self.settings.get(key, True) is not False)
             row.connect("notify::active", self._switched, key)
             group.add(row)
-        if "background" in system.HAS and os.path.exists(autostart_path()):
+        if "background" in system.HAS and (system.NAME != "Linux" or os.path.exists(autostart_path())):
             row = Adw.SwitchRow(title="Start at sign-in", active=starts_at_sign_in(),
                                 subtitle="Phone apps among yours, notifications and media controls, "
                                          "without Handset's window open")
@@ -472,9 +487,10 @@ class PhonesWindow(Adw.ApplicationWindow):
     def _nearby_group(self) -> Adw.PreferencesGroup:
         """Files with anyone's phone nearby, by AirDrop and Quick Share (nearby.py, sendnearby.py):
         no setting up, and the other side accepts."""
-        group = Adw.PreferencesGroup(title="Nearby phones",
-                                     description="AirDrop with iPhones and Quick Share with Android phones, "
-                                                 "anyone's: each file is accepted on the other side")
+        group = Adw.PreferencesGroup(title="Nearby phones", description=(
+            "Quick Share with Android phones, anyone's: each file is accepted on the other side"
+            if system.NAME == "Windows" else
+            "AirDrop with iPhones and Quick Share with Android phones, anyone's: each file is accepted on the other side"))
         for title, subtitle, label, act in (
                 ("Send to a nearby phone", "Pick the files, then the phone", "Send…",
                  lambda _b: self.get_application().send_nearby([])),
@@ -559,7 +575,7 @@ class PhonePage(Adw.NavigationPage):
         self.about = {}
         for key, title in (("battery", "Battery"), ("system", "System"), ("seen", "Last connected"),
                            ("bluetooth", "Bluetooth")):
-            if key == "bluetooth" and "bluetooth" not in system.HAS:
+            if key == "bluetooth" and ("bluetooth" not in system.HAS or system.NAME != "Linux"):
                 continue
             row = Adw.ActionRow(title=title, use_markup=False)  # a fact: its value in sub, no click
             value = Gtk.Label(css_classes=["ada-value"], ellipsize=3, selectable=True)
@@ -584,6 +600,8 @@ class PhonePage(Adw.NavigationPage):
                                    + (", its calls too" if phone.platform == "ios" else ""))
         self.sound.connect("notify::active", self._sound_switched)
         here.add(self.sound)
+        # An iPhone's sound comes over Bluetooth, which macOS keeps for itself.
+        self.sound.set_visible(phone.platform != "ios" or "bluetooth" in system.HAS)
         if phone.platform == "ios" and "bluetooth" in system.HAS:
             pair = Adw.ActionRow(title="Notifications over Bluetooth", use_markup=False,
                                  subtitle="Pair the iPhone with this computer once, from its Bluetooth settings")
@@ -689,6 +707,10 @@ class PhonePage(Adw.NavigationPage):
         from .appsync import ask_to_pair_iphone, start_if_needed
 
         start_if_needed()
+        if system.NAME == "Windows":  # Windows pairs from its own settings, and finds the phone there
+            Gio.AppInfo.launch_default_for_uri("ms-settings:bluetooth", None)
+            self.window.say("Open Bluetooth on the iPhone too, then add it here. Allow notifications when it asks")
+            return
         ask_to_pair_iphone()
         self.window.say("On the iPhone: Settings › Bluetooth, then choose this computer")
 

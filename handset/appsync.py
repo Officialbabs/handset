@@ -26,7 +26,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import APP_ID, apps, DEFAULT_APP_ID, system
+from . import APP_ID, apps, DEFAULT_APP_ID, desk, system
 from .apps import PhoneApp
 from .log import debug
 from .media import NowPlaying, PhonePlayer
@@ -101,7 +101,7 @@ def start_if_needed():
     if "background" not in system.HAS or APP_ID != DEFAULT_APP_ID or running():
         return
     try:
-        subprocess.Popen([apps.launcher(), "--sync"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        subprocess.Popen([*apps.command(), "--background" if system.NAME == "macOS" else "--sync"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as error:
         debug("the app sync didn't start:", error)
@@ -180,8 +180,13 @@ def notifications_wanted() -> bool:
 
 
 class AppSync:
+    here: desk.Desk | None = None  # the desktop's own half, on macOS and Windows (on Linux D-Bus has it all)
+
     def __init__(self):
         self.watch = watch(self._phones_changed)
+        self.here = desk.here()
+        self.on_phones = lambda: None  # the phones here changed (background.py)
+        self.launching = 0  # the launchers are matched to the entries when it's done (launchers.py)
         self.desk: Desk | None = None
         self.notifiers: dict[str, object] = {}  # an Android phone's id → its notifications
         self.players: dict[str, PhonePlayer] = {}  # a phone's id → what it plays, on the desk
@@ -215,6 +220,8 @@ class AppSync:
 
     def stop(self):
         """Its readers on the phones stopped (adb's would go on without it), its players gone."""
+        if system.NAME != "Linux":
+            self.watch.stop()  # (Handset itself may go on: background.py)
         for follower in list(self.notifiers.values()) + list(self.media.values()):
             follower.stop()
         if self.ancs:
@@ -325,7 +332,9 @@ class AppSync:
 
         refresh_all()  # a phone switched off or on, or kept to its cable, in Handset's window
         self._mount_phones(self.phones_now)  # the phones' folders switched on or off
-        if notifications_wanted() != self.notifying:
+        if notifications_wanted() != self.notifying and self.here:
+            self._switch_notifications()
+        elif notifications_wanted() != self.notifying:
             # Notifications reach every phone's followers: this sync starts again, as it is now.
             debug("notifications switched", "on" if not self.notifying else "off", "- the sync starts again")
             GLib.idle_add(self._start_again)
@@ -336,12 +345,22 @@ class AppSync:
         made again, as it would be: not left lowered for good."""
         from . import autopause
 
-        if autopause.wanted() and not self.autopause:
+        if self.here:
+            if autopause.wanted() and not self.autopause:
+                from .deskparts import OnePlaying
+
+                self.autopause = OnePlaying(lambda: self.players, self.here, self._left_off)
+                self.autopause.start()
+            elif not autopause.wanted() and self.autopause:
+                self.autopause.stop()
+                self.autopause = None
+        elif system.NAME != "Linux":
+            pass  # a part of Handset is missing: nothing to ask
+        elif autopause.wanted() and not self.autopause:
             if self.leftover:
                 self.leftover.stop()  # what it owes kept for the one starting now, as the sync's next
                 self.leftover = None
-            self.autopause = autopause.AutoPause(
-                lambda: self.players, android=lambda phone_id: getattr(self.media.get(phone_id), "left_off", False))
+            self.autopause = autopause.AutoPause(lambda: self.players, android=self._left_off)
             self.autopause.start()
         elif not autopause.wanted() and not self.leftover:
             if self.autopause:
@@ -350,6 +369,9 @@ class AppSync:
             self.leftover = autopause.Lowered()
             self.leftover.restore()
 
+    def _left_off(self, phone_id: str) -> bool:
+        return getattr(self.media.get(phone_id), "left_off", False)
+
     def _start_again(self):
         self.stop()
         os.execv(sys.executable, [sys.executable] + sys.argv)
@@ -357,15 +379,32 @@ class AppSync:
     # ---- Notifications ---------------------------------------------------------------------
 
     def _start_notifications(self):
-        try:
-            self.desk = Desk()
-            self.desk.on_action = self._action
-        except GLib.Error as error:
-            debug("no notifications on the desk:", error.message)  # what plays still shows
-        from .ancs import Ancs
+        if self.here:
+            from .deskparts import Notes
 
-        self.ancs = Ancs(self._iphone_note, lambda phone_id, key: self.desk and self.desk.close(phone_id, key),
-                         known_iphones, self._remember_iphone, self._iphone_media, self._iphone_app)
+            self.desk = Notes(self.here)
+            self.desk.on_action = self._action
+        elif system.NAME != "Linux":
+            debug("no notifications: a part of Handset is missing")
+            return
+        else:
+            try:
+                self.desk = Desk()
+                self.desk.on_action = self._action
+            except GLib.Error as error:
+                debug("no notifications on the desk:", error.message)  # what plays still shows
+        if "bluetooth" not in system.HAS:
+            return
+        iphone = (self._iphone_note, lambda phone_id, key: self.desk and self.desk.close(phone_id, key),
+                  known_iphones, self._remember_iphone, self._iphone_media, self._iphone_app)
+        if self.here:
+            from .gatt import DeskAncs
+
+            self.ancs = DeskAncs(self.here, *iphone)
+        else:
+            from .ancs import Ancs
+
+            self.ancs = Ancs(*iphone)
         self.ancs.start()
         self._iphones_here(any(p.platform == "ios" for p in self.online.values()))
         folder = Gio.File.new_for_path(os.path.dirname(pair_request_path()))
@@ -374,6 +413,28 @@ class AppSync:
         if os.path.exists(pair_request_path()):  # asked before this sync was there to hear it
             os.unlink(pair_request_path())
             self.ancs.pair()
+
+    def _switch_notifications(self):
+        """Notifications on or off while it runs, where it may be Handset itself that does."""
+        self.notifying = not self.notifying
+        debug("notifications switched", "on" if self.notifying else "off")
+        if self.notifying:
+            self._start_notifications()
+            self.listed.clear()  # each phone looked at again, and followed (_follow)
+            self._relist()
+            return
+        for notifier in self.notifiers.values():
+            notifier.stop()
+        self.notifiers = {}
+        if self.ancs:
+            self.ancs.stop()
+            player = self.players.pop(self.ancs.phone_id, None)
+            if player:
+                player.stop()
+            self.ancs = None
+        if self.desk:
+            self.desk.stop()
+            self.desk = None
 
     def _pair_asked(self, _monitor, file, _other, event):
         if file.get_path() == pair_request_path() and event == Gio.FileMonitorEvent.CREATED:
@@ -390,7 +451,7 @@ class AppSync:
         if player is None:
             if now is None:
                 return
-            player = self.players[phone_id] = PhonePlayer(phone_id, self.phone_names.get(phone_id, "Phone"), control)
+            player = self.players[phone_id] = self._player(phone_id, self.phone_names.get(phone_id, "Phone"), control)
         player.phone_name = self.phone_names.get(phone_id, player.phone_name)
         was, playing = bool(player.now and player.now.playing), bool(now and now.playing)
         player.show(now)
@@ -398,6 +459,13 @@ class AppSync:
             self.autopause.phone_started(phone_id)
         elif self.autopause and was and not playing:
             self.autopause.phone_stopped(phone_id)  # what paused for it plays again
+
+    def _player(self, phone_id: str, name: str, control):
+        if self.here:
+            from .deskparts import Player
+
+            return Player(phone_id, name, control, self.here)
+        return PhonePlayer(phone_id, name, control)
 
     def _iphone_media(self, now: NowPlaying | None):
         if self.ancs and self.ancs.media:
@@ -541,6 +609,7 @@ class AppSync:
                 if player:
                     player.stop()
         self._relist()
+        self.on_phones()
 
     # ---- The phones' folders (phonefs.py) --------------------------------------------------------
 
@@ -600,8 +669,9 @@ class AppSync:
         mounted = None
         if backend:
             cache = system.cache_dir()
-            mounted = phonefs.FileSystem(backend, os.path.join(phonefs.phones_folder(), phonefs.folder_name(phone.name)),
-                                         os.path.join(cache, "handset", "files", phonefs.cache_name(phone.id)))
+            mounted = phonefs.folder_kind()(
+                backend, os.path.join(phonefs.phones_folder(), phonefs.folder_name(phone.name)),
+                os.path.join(cache, "handset", "files", phonefs.cache_name(phone.id)))
             problem = mounted.start()
             if problem:
                 debug(phone.name, "has no folder here:", problem)
@@ -661,6 +731,23 @@ class AppSync:
                 apps.remove_phone_entry(phone_id)
         except (OSError, GLib.Error) as error:
             debug("the phones' entries weren't written:", error)
+        self._launchers_soon()
+
+    def _launchers_soon(self):
+        """On macOS and Windows the entries are Handset's own record: what the person opens is made
+        like them, a moment after they change (launchers.py)."""
+        if system.NAME == "Linux" or "launchers" not in system.HAS:
+            return
+
+        def match():
+            from .launchers import match as match_launchers
+
+            self.launching = 0
+            threading.Thread(target=match_launchers, daemon=True, name="launchers").start()
+            return GLib.SOURCE_REMOVE
+
+        if not self.launching:
+            self.launching = GLib.timeout_add_seconds(2, match)
 
     def _iphones_here(self, here: bool, at_once: bool = False):
         """An iPhone's notifications only while it's connected by cable or Wi-Fi: on as soon as one
@@ -714,6 +801,7 @@ class AppSync:
                     apps.remove_entry(app.phone_id, app.app)
                 elif app.phone_id in off or now - last >= HIDE_AFTER_S:
                     apps.set_hidden(app.phone_id, app.app, True)
+        self._launchers_soon()
 
     def _tidy(self):
         """Every few minutes, and when a phone is switched off or on in Handset: the entries
@@ -777,7 +865,7 @@ class AppSync:
             save_versions(folder, kept)
             return True
         try:
-            worker = subprocess.Popen([apps.launcher(), "--sync-icons", serial, folder], stdin=subprocess.PIPE,
+            worker = subprocess.Popen([*apps.command(), "--sync-icons", serial, folder], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError as error:
             debug("the icon worker didn't start:", error)
@@ -833,6 +921,8 @@ class AppSync:
                         apps.remove_entry(app.phone_id, app.app)
                         changed += 1
             debug(len(found), "apps of", phone_id, "written,", changed, "changed")
+        if changed:
+            GLib.idle_add(self._launchers_soon)
 
 
 def load_versions(folder: str) -> dict[str, str]:
@@ -864,10 +954,7 @@ def icons_worker(serial: str, folder: str) -> int:
     and kept in `folder`, each package said on standard output once its icon is there."""
     from . import apkicon
 
-    try:
-        os.nice(10)
-    except OSError:
-        pass
+    system.nice()
     for line in sys.stdin:
         package = line.strip()
         read = apkicon.read_app(serial, package, size=ICON_SIZE) if package else None
@@ -886,16 +973,21 @@ def forget_all():
     for phone_id in apps.phone_entries():
         apps.dock(f"{apps.phone_app_id(phone_id)}.desktop", False)
         apps.remove_phone_entry(phone_id)
+    if system.NAME != "Linux":
+        from .launchers import match
+
+        match([])
 
 
 def main() -> int:
+    if system.NAME != "Linux":
+        from .background import main as background
+
+        return background()
     held = take_lock()
     if held is None:
         return 0  # one is running already
-    try:
-        os.nice(10)  # icons are read when nothing else wants the time
-    except OSError:
-        pass
+    system.nice()  # icons are read when nothing else wants the time
     loop = GLib.MainLoop()
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)

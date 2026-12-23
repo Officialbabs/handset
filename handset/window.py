@@ -890,7 +890,7 @@ class Window(Adw.ApplicationWindow):
             menu = Gio.Menu()
             root.append_section(None, menu)
         if self.phone_app:
-            if "launchers" in system.HAS:
+            if "launchers" in system.HAS and system.DOCK_PINS:
                 pinned = apps.is_pinned(self.phone_app.phone_id, self.phone_app.app)
                 menu.append("Unpin from the dock" if pinned else "Pin to the dock", "win.unpin" if pinned else "win.pin")
             if not moved:
@@ -1025,6 +1025,10 @@ class Window(Adw.ApplicationWindow):
         from .appsync import ask_to_pair_iphone, start_if_needed
 
         start_if_needed()
+        if system.NAME == "Windows":  # Windows pairs from its own settings, and finds the phone there
+            Gio.AppInfo.launch_default_for_uri("ms-settings:bluetooth", None)
+            self.say("Open Bluetooth on the iPhone too, then add it here. Allow notifications when it asks")
+            return
         ask_to_pair_iphone()
         self.say("On the iPhone: Settings › Bluetooth, then choose this computer")
 

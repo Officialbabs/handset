@@ -26,6 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
+from . import system
 from .log import debug
 
 # The kernel's requests (include/uapi/linux/fuse.h).
@@ -763,7 +764,16 @@ def phones_folder() -> str:
 
 
 def folder_name(name: str) -> str:
-    return name.replace("/", "-").strip() or "Phone"
+    return system.file_name(name.replace("/", "-").strip() or "Phone")
+
+
+def folder_kind():
+    """What makes a phone a folder here: this module's own (FUSE), or on macOS and Windows theirs."""
+    if system.NAME == "Linux":
+        return FileSystem
+    from . import phonedav
+
+    return phonedav.MacFolder if system.NAME == "macOS" else phonedav.WindowsFolder
 
 
 def cache_name(phone_id: str) -> str:
@@ -773,6 +783,8 @@ def cache_name(phone_id: str) -> str:
 def mounted_folder(name: str) -> str | None:
     """A phone's folder here, while it's there (mounted)."""
     path = os.path.join(phones_folder(), folder_name(name))
+    if system.NAME != "Linux":
+        return path if (os.path.ismount if system.NAME == "macOS" else os.path.isdir)(path) else None
     try:
         with open("/proc/self/mounts") as file:
             mounts = {line.split()[1].encode().decode("unicode_escape") for line in file}

@@ -45,6 +45,7 @@ as lines of JSON, on its standard input and output.
   gatt-done          token, ok, data (hex, what was read)
   sound-in           there (true or false), why (words for the person, when it isn't)
   problem            what (the "do" it's about), why: said, and nothing else changes
+  ended              Windows' program is gone, without having been told to quit
 
 UUIDs are lower case, whole. Unknown words are ignored, both ways."""
 
@@ -105,6 +106,7 @@ class Helper(Desk):
     def __init__(self, command: list[str]):
         super().__init__()
         self.lock = threading.Lock()  # one line at a time
+        self.stopping = False
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=None if sys.stderr else subprocess.DEVNULL)
         threading.Thread(target=self._read, daemon=True, name="desk").start()
@@ -127,9 +129,12 @@ class Helper(Desk):
             if isinstance(event, dict):
                 GLib.idle_add(self.happened, event)
         self.process.wait()
-        debug("the desktop's helper ended:", self.process.returncode)
+        if not self.stopping:
+            debug("the desktop's helper ended:", self.process.returncode)
+            GLib.idle_add(self.happened, {"on": "ended"})
 
     def stop(self):
+        self.stopping = True
         super().stop()
         try:
             self.process.stdin.close()
@@ -139,6 +144,12 @@ class Helper(Desk):
             self.process.wait(QUIT_S)
         except subprocess.TimeoutExpired:
             self.process.kill()
+
+
+def helper_command() -> list[str]:
+    """It, and Handset's icon for what it shows."""
+    icon = os.path.join(getattr(sys, "_MEIPASS", ""), "handset.ico")
+    return [helper_path()] + (["--icon", icon] if os.path.exists(icon) else [])
 
 
 def helper_path() -> str:
@@ -160,7 +171,7 @@ def here() -> Desk | None:
 
                 _here = MacDesk()
             elif os.environ.get("HANDSET_DESK") or sys.platform == "win32":
-                _here = Helper([helper_path()])
+                _here = Helper(helper_command())
         except (OSError, ImportError) as error:
             debug("no desktop to tell:", error)
     return _here

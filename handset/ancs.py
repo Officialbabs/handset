@@ -130,9 +130,7 @@ class Ancs:
         self.known = known  # the Bluetooth addresses of iPhones paired for this before
         self.remember = remember
         self.phone_id = "iphone"
-        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
-        self.writes = Writes(self.bus)
-        self.media = Ams(self.bus, self.writes, on_media, app_of) if on_media else None
+        self._reach(on_media, app_of)
         self.adapter: str | None = None
         self.advertising = False
         self.pairing_until = 0.0
@@ -152,6 +150,12 @@ class Ancs:
         self.hold_until = 0.0  # no new subscription before this (one was refused)
 
     # -- start, pairing and advertising
+
+    def _reach(self, on_media: Callable[[NowPlaying | None], None] | None, app_of: Callable[[str], str]):
+        """What Bluetooth goes through: BlueZ (on Windows, the desktop's own half: gatt.py)."""
+        self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        self.writes = Writes(self.bus)
+        self.media = Ams(self.bus, self.writes, on_media, app_of) if on_media else None
 
     def start(self):
         self.adapter = self._adapter()

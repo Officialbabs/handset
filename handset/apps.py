@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from gi.repository import GLib
@@ -105,11 +106,26 @@ def launcher() -> str:
     return shutil.which("handset") or "handset"
 
 
-def open_window(phone_id: str, app: str | None = None):
-    """The phone's app in its own window (or the phone's window), as its entry would open it."""
-    command = [launcher(), "--phone", phone_id] + (["--app", app] if app else [])
+def command() -> list[str]:
+    """What starts Handset again: its launcher; packaged for macOS or Windows, its own program."""
+    if system.NAME == "Linux":
+        return [launcher()]
+    if getattr(sys, "frozen", False):
+        return [os.path.abspath(sys.executable)]
+    return [sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "handset")]
+
+
+opener: Callable[[list[str]], object] | None = None  # where the sync is in Handset itself: opens as it's asked
+
+
+def open_window(phone_id: str | None, app: str | None = None):
+    """The phone's app in its own window (or the phone's window, or Handset's), as its entry would open it."""
+    asked = (["--phone", phone_id] if phone_id else []) + (["--app", app] if app else [])
+    if opener:
+        opener(asked)
+        return
     try:
-        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        subprocess.Popen(command() + asked, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
     except OSError as error:
         print("handset: the window didn't open:", error, file=sys.stderr)

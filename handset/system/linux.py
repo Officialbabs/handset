@@ -16,6 +16,9 @@ CLIPBOARD_ANYTIME = False  # Wayland lets only the window in front (clipboard.wl
 WINDOW_BUTTONS_FIRST = False
 SANS = '"Noto Sans"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = None
+DOCK_PINS = True
+EXE = ""
+IPHONES_NEED = ""
 
 
 def config_dir() -> str:
@@ -60,6 +63,29 @@ def lock(file) -> bool:
     return True
 
 
+def nice():
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+
+
+def show_in_folder(_path: str) -> bool:
+    return False
+
+
+def computer_name() -> str:
+    return ""
+
+
+def starts_at_sign_in() -> bool | None:
+    return None
+
+
+def start_at_sign_in(_wanted: bool, _command: list[str]):
+    pass
+
+
 def usbmuxd(timeout: float | None) -> socket.socket:
     from ..finder import USBMUXD
 
@@ -71,6 +97,10 @@ def usbmuxd(timeout: float | None) -> socket.socket:
         sock.close()
         raise
     return sock
+
+
+def iphones() -> bool:
+    return True  # its own words say when it isn't (phones.checks)
 
 
 def missing(words: str) -> str:

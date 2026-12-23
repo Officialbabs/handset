@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from gi.repository import GLib
 
+from . import system
 from .log import debug
 
 # A phone whose sound didn't come is asked again after this long (its link doesn't keep trying).
@@ -75,6 +76,11 @@ class SoundSwitch:
     def _link(self, window):
         phone = window.phone
         ended = lambda why, w=window, p=phone.id: self._ended(w, p, why)  # noqa: E731
+        if phone.platform == "ios" and system.NAME != "Linux":
+            from .desk import here
+            from .deskparts import SoundIn
+
+            return SoundIn(here(), phone.name, ended) if "bluetooth" in system.HAS and here() else None
         if phone.platform == "ios":
             from .appsync import known_iphones
             from .bluetooth import BluetoothSound

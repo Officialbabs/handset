@@ -53,11 +53,15 @@ import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import BinaryIO, Protocol
+from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from gi.repository import Gio, GLib
 
+from . import system
 from .log import debug
+
+if TYPE_CHECKING:
+    from .discover import Network
 
 # How long the phone waits for the person's answer before it's taken as a no (Quick Share's own
 # receivers ask for about a minute).
@@ -841,6 +845,60 @@ class Avahi:
         self.group = None
 
 
+class OnNetwork:
+    """The same where there's no Avahi (macOS, Windows): announced by Handset's helper."""
+
+    needed = True
+
+    def __init__(self):
+        self.network: Network | None = None
+
+    def announce(self, port: int, endpoint_id: bytes, name: str) -> str | None:
+        from .discover import Network
+
+        self.network = Network()
+        problem = self.network.start()
+        if problem:
+            self.network = None
+            return problem
+        key, _, value = txt_record(name).decode("ascii").partition("=")
+        self.network.announce(SERVICE_TYPE, instance_name(endpoint_id), port, {key: value})
+        debug("Quick Share: announced as", instance_name(endpoint_id), "on port", port)
+        return None
+
+    def withdraw(self):
+        if self.network:
+            self.network.stop()
+            self.network = None
+
+
+class Beacon:
+    """BluetoothTrigger's advertisement where the desktop's own half sends it (desk.py), if it can."""
+
+    needed = False
+
+    def announce(self, port: int, endpoint_id: bytes, name: str) -> str | None:
+        from . import desk
+
+        here = desk.here()
+        if here is None or "beacon" not in here.can:
+            return "no Bluetooth to advertise with"
+        here.do("beacon", wanted=True, uuid=SHARING_UUID[4:8], data=TRIGGER_DATA.hex())
+        return None
+
+    def withdraw(self):
+        from . import desk
+
+        here = desk.here()
+        if here:
+            here.do("beacon", wanted=False)
+
+
+def announcer() -> Announcer:
+    """How this computer is announced on the network here."""
+    return Avahi() if system.NAME == "Linux" else OnNetwork()
+
+
 def advertisement_property(name: str) -> GLib.Variant | None:
     """The Bluetooth advertisement's properties, as BlueZ reads them: not connectable, carrying
     only Google's sharing service data."""
@@ -958,7 +1016,7 @@ class Receiver:
                  *, announcers: list[Announcer] | None = None, address: str = "", port: int = 0):
         self.name, self.folder = name, folder
         self.on_offer, self.on_done = on_offer, on_done
-        self.announcers = [Avahi(), BluetoothTrigger()] if announcers is None else announcers
+        self.announcers = [announcer(), BluetoothTrigger()] if announcers is None else announcers
         self.address = address
         self.wanted_port = port  # 0: a free one
         self.port = port  # after start(), the one it listens on
@@ -1686,6 +1744,64 @@ class Finder:
             return
         debug("Quick Share: found", found)
         self.on_found(found)
+
+
+class NetworkFinder(Finder):
+    """The same, found by Handset's helper where there's no Avahi (macOS, Windows)."""
+
+    def __init__(self, on_found: Callable[[Found], None], on_lost: Callable[[str], None], *,
+                 own_id: bytes | None = None, trigger: bool = True):
+        super().__init__(on_found, on_lost, own_id=own_id, trigger=False)
+        self.trigger = Beacon() if trigger else None
+        self.network: Network | None = None
+
+    def start(self) -> str | None:
+        from .discover import Network
+
+        if self.network:
+            return None
+        self.network = Network(self._event)
+        problem = self.network.start()
+        if problem:
+            self.network = None
+            return problem
+        self.network.browse(SERVICE_TYPE)
+        if self.trigger:
+            problem = self.trigger.announce(0, b"", "")
+            self.triggered = problem is None
+            if problem:
+                debug("Quick Share: looking without Bluetooth:", problem)
+        debug("Quick Share: looking for phones")
+        return None
+
+    def stop(self) -> None:
+        network, self.network = self.network, None
+        if network:
+            network.stop()
+        super().stop()
+
+    def _event(self, event: dict):
+        name = event.get("name", "")
+        endpoint = endpoint_of(name)
+        if endpoint is None or endpoint == self.own_id or endpoint in OWN_ENDPOINTS:
+            return
+        if event["event"] == "lost":
+            self.places.pop(endpoint, None)
+            self._settle(endpoint)
+        elif event["event"] == "found":
+            device = device_of([f"{key}={value}".encode() for key, value in event.get("text", {}).items()])
+            if device is None:
+                debug("Quick Share: no endpoint info to read from", name)
+                return
+            self.places[endpoint] = {
+                (address,): ((":" in address, address.lower().startswith("fe80:")), address, event["port"], *device)
+                for address in event.get("addresses", [])}
+            self._settle(endpoint)
+
+
+def finder(on_found: Callable[[Found], None], on_lost: Callable[[str], None]) -> Finder:
+    """What looks for phones here."""
+    return (Finder if system.NAME == "Linux" else NetworkFinder)(on_found, on_lost)
 
 
 # ---- Sending --------------------------------------------------------------------------------

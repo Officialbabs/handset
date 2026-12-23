@@ -3,13 +3,16 @@ shortcuts. What Handset can't do here yet isn't in HAS, and its window doesn't o
 
 import ctypes
 import os
+import subprocess
 
-from .linux import desk, file_name, lock, settle, usbmuxd  # the same calls, and the same iPhone service, at the same place
+from .linux import desk, file_name, iphones, lock, nice, settle, usbmuxd  # the same calls, and the same iPhone service, at the same place
 
-__all__ = ["desk", "file_name", "lock", "settle", "usbmuxd"]
+__all__ = ["desk", "file_name", "iphones", "lock", "nice", "settle", "usbmuxd"]
 
 NAME = "macOS"
-HAS = frozenset()
+# Not here: an iPhone's own Bluetooth services and a phone's sound over Bluetooth (macOS keeps both for
+# itself), and a camera of its own (only for apps Apple has signed the maker of).
+HAS = frozenset({"notifications", "background", "auto_pause", "launchers", "files_folder", "nearby", "iphone"})
 DECODERS = {"h264": ("vtdec_hw", "vtdec", "avdec_h264"),
             "h265": ("vtdec_hw", "vtdec", "avdec_h265")}
 # Without it the decoder waits for the next packet to know a picture is whole, and for several more
@@ -19,6 +22,9 @@ CLIPBOARD_ANYTIME = True
 WINDOW_BUTTONS_FIRST = True
 SANS = '".AppleSystemUIFont"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = "macosx"
+DOCK_PINS = False  # the Dock takes what the person drags to it
+EXE = ""
+IPHONES_NEED = ""
 
 FOLDER = "Handset"  # its own in each of Library's
 
@@ -54,6 +60,35 @@ def adb_places() -> list[str]:
     return [os.path.join(data_dir(), "handset", "platform-tools", "adb"),
             os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"),
             "/opt/homebrew/bin/adb", "/usr/local/bin/adb"]
+
+
+def show_in_folder(path: str) -> bool:
+    try:
+        subprocess.Popen(["/usr/bin/open", "-R", path])
+    except OSError:
+        return False
+    return True
+
+
+def computer_name() -> str:
+    """Its name in System Settings › General › Sharing."""
+    try:
+        return subprocess.run(["/usr/sbin/scutil", "--get", "ComputerName"], capture_output=True, text=True,
+                              timeout=5).stdout.strip() or "Mac"
+    except (OSError, subprocess.SubprocessError):
+        return "Mac"
+
+
+def starts_at_sign_in() -> bool | None:
+    from ..macapp import starts_at_login
+
+    return starts_at_login()
+
+
+def start_at_sign_in(wanted: bool, _command: list[str]):
+    from ..macapp import start_at_login
+
+    start_at_login(wanted)
 
 
 def missing(_words: str) -> str:
