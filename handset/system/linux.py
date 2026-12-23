@@ -18,6 +18,7 @@ SANS = '"Noto Sans"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = None
 DOCK_PINS = True
 EXE = ""
+FILES = "Files"
 IPHONES_NEED = ""
 
 

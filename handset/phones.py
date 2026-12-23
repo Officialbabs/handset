@@ -494,7 +494,8 @@ class PhonesWindow(Adw.ApplicationWindow):
         for title, subtitle, label, act in (
                 ("Send to a nearby phone", "Pick the files, then the phone", "Send…",
                  lambda _b: self.get_application().send_nearby([])),
-                ("Receive from nearby phones", "This computer shows up in their share sheet for 10 minutes",
+                ("Receive from nearby phones", "This computer shows up in their share sheet for 10 minutes"
+                 if system.NAME != "macOS" else "Android phones see this Mac for 10 minutes; AirDrop is always the Mac's own",
                  "Receive", self._receive)):
             row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
             button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
@@ -588,7 +589,7 @@ class PhonePage(Adw.NavigationPage):
         use.add(action_row("Show the phone", "video-display-symbolic", lambda: window.get_application().open_window(self.phone.id)))
         apps = action_row("Apps", "view-app-grid-symbolic", self._apps, cue="go-next-symbolic")
         use.add(apps)
-        self.files = action_row("Open in Files", "folder-symbolic", self._open_files, cue="adw-external-link-symbolic")
+        self.files = action_row(f"Open in {system.FILES}", "folder-symbolic", self._open_files, cue="adw-external-link-symbolic")
         self.files.set_visible("files_folder" in system.HAS)
         use.add(self.files)
         body.append(use)

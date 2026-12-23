@@ -71,13 +71,15 @@ class OfferedTest(unittest.TestCase):
 
     def on(self, name):
         module = importlib.import_module(f"handset.system.{name}")
+        windows = {"starts_at_sign_in": lambda: False}  # (its registry's only there)
         for part in system.__all__:
             if part not in ("PARTS", "config_dir", "data_dir", "cache_dir", "runtime_dir", "prepare", "lock"):
                 if part == "desk" and module.NAME == "Windows":
                     # (Windows' own answer is only there on Windows: a laptop's, less its taskbar)
                     patch = mock.patch.object(system, part, lambda width, height: (1280, 672))
                 else:
-                    patch = mock.patch.object(system, part, getattr(module, part))
+                    patch = mock.patch.object(system, part, windows.get(part, getattr(module, part))
+                                            if module.NAME == "Windows" else getattr(module, part))
                 patch.start()
                 self.addCleanup(patch.stop)
 
@@ -100,23 +102,22 @@ class OfferedTest(unittest.TestCase):
         self.assertIn("Bluetooth", page)
 
     def test_elsewhere_only_what_works(self):
-        for name in ("mac", "windows"):
+        for name, files, never in (("mac", "Finder", ("sound over Bluetooth",)), ("windows", "File Explorer", ("AirDrop",))):
             with self.subTest(name):
                 self.on(name)
                 window = self.window()
                 said = words(window.page.view) + words(phones.PhonePage(window, PIXEL).page.view)
                 for title in ("Pixel 7", "Android apps in desktop layout", "Opened apps in windows of their own",
-                              "Android phones", "Video on the graphics card", "Show the phone", "Apps", "Play sound here"):
+                              "Android phones", "Video on the graphics card", "Show the phone", "Apps", "Play sound here",
+                              "Notifications", "One thing playing at a time", "Phone files in the file manager",
+                              f"Open in {files}", "Send to a nearby phone", "iPhones", "Start at sign-in"):
                     self.assertIn(title, said)
-                for title in ("Notifications", "One thing playing at a time", "Phone files in the file manager",
-                              "Open in Files", "Bluetooth", "AirDrop", "Quick Share", "Start at sign-in"):
-                    self.assertNotIn(title, said)
                 everything = " ".join(said)
-                for linux in ("install.sh", "usbmuxd", "VA-API", "android-tools", "iPhone", "notification", "dock"):
-                    self.assertNotIn(linux, everything)
+                for other in ("install.sh", "usbmuxd", "VA-API", "android-tools", "Owly", "dock", "BlueZ", *never):
+                    self.assertNotIn(other, everything)
 
-    def test_adding_a_phone_asks_which_only_where_there_are_two_kinds(self):
-        for name, pages in (("linux", "choose"), ("mac", "android"), ("windows", "android")):
+    def test_adding_a_phone_asks_which_of_the_two_kinds(self):
+        for name, pages in (("linux", "choose"), ("mac", "choose"), ("windows", "choose")):
             with self.subTest(name):
                 self.on(name)
                 dialog = addphone.AddPhoneDialog(self.window())

@@ -24,6 +24,7 @@ SANS = '".AppleSystemUIFont"'  # the system's own letters, for where the look's 
 ADB_FROM_GOOGLE = "macosx"
 DOCK_PINS = False  # the Dock takes what the person drags to it
 EXE = ""
+FILES = "Finder"
 IPHONES_NEED = ""
 
 FOLDER = "Handset"  # its own in each of Library's

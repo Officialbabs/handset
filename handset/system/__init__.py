@@ -12,6 +12,7 @@ which system it's on.
   ADB_FROM_GOOGLE   Google's name for this system in its list of tools, where Handset can fetch adb
                     itself (None: adb is a package of the system's)
   DOCK_PINS         whether Handset may keep an app in the dock itself (elsewhere the person does)
+  FILES             what the file manager is called
   EXE               how a program's name ends
   config_dir(), data_dir(), cache_dir(), runtime_dir()
                     where a person's settings, data, throwaway files and this session's go
@@ -49,22 +50,22 @@ PARTS = frozenset({"notifications", "background", "auto_pause", "launchers", "fi
                    "bluetooth", "webcam"})
 
 if sys.platform == "darwin":
-    from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, HAS, IPHONES_NEED, NAME, SANS,
+    from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, FILES, HAS, IPHONES_NEED, NAME, SANS,
                       WHOLE_PICTURES, WINDOW_BUTTONS_FIRST, adb_places, cache_dir, computer_name, config_dir,
                       data_dir, desk, file_name, iphones, lock, missing, nice, prepare, runtime_dir, said, settle,
                       shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd, when_told_to_go)
 elif sys.platform == "win32":
-    from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, HAS, IPHONES_NEED, NAME, SANS,
+    from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, FILES, HAS, IPHONES_NEED, NAME, SANS,
                           WHOLE_PICTURES, WINDOW_BUTTONS_FIRST, adb_places, cache_dir, computer_name, config_dir,
                           data_dir, desk, file_name, iphones, lock, missing, nice, prepare, runtime_dir, said, settle,
                           shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd, when_told_to_go)
 else:
-    from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, HAS, IPHONES_NEED, NAME, SANS,
+    from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, FILES, HAS, IPHONES_NEED, NAME, SANS,
                         WHOLE_PICTURES, WINDOW_BUTTONS_FIRST, adb_places, cache_dir, computer_name, config_dir,
                         data_dir, desk, file_name, iphones, lock, missing, nice, prepare, runtime_dir, said, settle,
                         shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd, when_told_to_go)
 
-__all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "DOCK_PINS", "EXE", "HAS", "IPHONES_NEED", "NAME",
+__all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "DOCK_PINS", "EXE", "FILES", "HAS", "IPHONES_NEED", "NAME",
            "SANS", "WHOLE_PICTURES", "WINDOW_BUTTONS_FIRST", "adb_places", "cache_dir", "computer_name", "config_dir",
            "data_dir", "desk", "file_name", "iphones", "lock", "missing", "nice", "prepare", "runtime_dir", "said",
            "settle", "shortcut", "show_in_folder", "start_at_sign_in", "starts_at_sign_in", "usbmuxd", "when_told_to_go",

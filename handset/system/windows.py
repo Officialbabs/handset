@@ -19,6 +19,7 @@ SANS = '"Segoe UI"'  # the system's own letters, for where the look's aren't
 ADB_FROM_GOOGLE = "windows"
 DOCK_PINS = False  # the taskbar takes what the person pins to it
 EXE = ".exe"
+FILES = "File Explorer"
 IPHONES_NEED = "Get Apple Devices from the Microsoft Store first: iPhones are reached through it"
 # Where Apple's own service (Apple Devices, or iTunes) listens for programs that work an iPhone.
 USBMUXD = ("127.0.0.1", 27015)
