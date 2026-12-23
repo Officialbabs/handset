@@ -117,3 +117,7 @@ def said(keys: str) -> str:
 
 def prepare():
     pass
+
+
+def when_told_to_go(_heard):
+    pass

@@ -32,6 +32,7 @@ which system it's on.
                     is what to tell them when it isn't
   shortcut(keys)    a shortcut as people press it here ("<Control>w", as GTK writes them)
   said(keys)        the same as people read it ("Ctrl+W")
+  when_told_to_go(heard)  `heard()` once Handset's installer wants its files (Windows')
   missing(words)    what to tell the person when a part Handset needs isn't there (`words` where
                     it's a package of the system's)
   prepare()         once, before anything else
@@ -51,19 +52,20 @@ if sys.platform == "darwin":
     from .mac import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, HAS, IPHONES_NEED, NAME, SANS,
                       WHOLE_PICTURES, WINDOW_BUTTONS_FIRST, adb_places, cache_dir, computer_name, config_dir,
                       data_dir, desk, file_name, iphones, lock, missing, nice, prepare, runtime_dir, said, settle,
-                      shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd)
+                      shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd, when_told_to_go)
 elif sys.platform == "win32":
     from .windows import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, HAS, IPHONES_NEED, NAME, SANS,
                           WHOLE_PICTURES, WINDOW_BUTTONS_FIRST, adb_places, cache_dir, computer_name, config_dir,
                           data_dir, desk, file_name, iphones, lock, missing, nice, prepare, runtime_dir, said, settle,
-                          shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd)
+                          shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd, when_told_to_go)
 else:
     from .linux import (ADB_FROM_GOOGLE, CLIPBOARD_ANYTIME, DECODERS, DOCK_PINS, EXE, HAS, IPHONES_NEED, NAME, SANS,
                         WHOLE_PICTURES, WINDOW_BUTTONS_FIRST, adb_places, cache_dir, computer_name, config_dir,
                         data_dir, desk, file_name, iphones, lock, missing, nice, prepare, runtime_dir, said, settle,
-                        shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd)
+                        shortcut, show_in_folder, start_at_sign_in, starts_at_sign_in, usbmuxd, when_told_to_go)
 
 __all__ = ["ADB_FROM_GOOGLE", "CLIPBOARD_ANYTIME", "DECODERS", "DOCK_PINS", "EXE", "HAS", "IPHONES_NEED", "NAME",
            "SANS", "WHOLE_PICTURES", "WINDOW_BUTTONS_FIRST", "adb_places", "cache_dir", "computer_name", "config_dir",
            "data_dir", "desk", "file_name", "iphones", "lock", "missing", "nice", "prepare", "runtime_dir", "said",
-           "settle", "shortcut", "show_in_folder", "start_at_sign_in", "starts_at_sign_in", "usbmuxd", "PARTS"]
+           "settle", "shortcut", "show_in_folder", "start_at_sign_in", "starts_at_sign_in", "usbmuxd", "when_told_to_go",
+           "PARTS"]

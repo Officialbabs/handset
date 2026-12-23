@@ -137,3 +137,7 @@ def opengl_by_chip() -> bool:
         return b"Software" not in name
     except (OSError, AttributeError):
         return True
+
+
+def when_told_to_go(_heard):
+    pass

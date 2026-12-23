@@ -11,7 +11,8 @@ black, so an app that opens it never waits on a phone.
 its own, to outlive the window); it ends when told to (SIGTERM), or when the phone has gone.
 Apps that open cameras through PipeWire see it (Firefox and its kin, OBS, GNOME's camera,
 anything going through the camera portal); apps that only open V4L2 devices see it when started
-through PipeWire's `pw-v4l2`.
+through PipeWire's `pw-v4l2`. On Windows the camera is a filter of Handset's in the apps themselves,
+its pictures coming to it through shared memory (WindowsWebcam, wincam.py).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gio, GLib, Gst  # noqa: E402
 
-from . import APP_ID  # noqa: E402
+from . import APP_ID, system  # noqa: E402
 from .log import debug  # noqa: E402
 
 SIZE = (1280, 720)
@@ -41,7 +42,7 @@ BIT_RATE = 6_000_000
 # Nobody has watched for this long: the phone's camera goes off (an app switching cameras, or
 # a call's preview reopening it, comes back within it without the phone starting again).
 LINGER_S = 20.0
-LOOK_EVERY_S = 1.0  # how often the camera is looked at, for an app watching it
+LOOK_EVERY_S = 1.0 if system.NAME == "Linux" else 0.3  # how often the camera is looked at, for an app watching it
 IDLE_FPS = 5  # black frames while the phone's camera is off
 # The phone's camera didn't start this many times running, with an app watching: it's left off.
 TRIES = 3
@@ -70,8 +71,7 @@ def server_options(scid: str, facing: str, size: tuple[int, int] = SIZE, fps: in
 
 def state_path(phone_id: str) -> str:
     """Where the running webcam says what it is (its phone, which camera, its process)."""
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or GLib.get_user_runtime_dir()
-    return os.path.join(runtime, "handset", node_name(phone_id) + ".json")
+    return os.path.join(system.runtime_dir(), "handset", node_name(phone_id) + ".json")
 
 
 def running(phone_id: str) -> str | None:
@@ -79,14 +79,35 @@ def running(phone_id: str) -> str | None:
     try:
         with open(state_path(phone_id)) as file:
             state = json.load(file)
-        os.kill(int(state["pid"]), 0)
+        if system.NAME == "Linux":
+            os.kill(int(state["pid"]), 0)
+        elif not (held := take_lock()):
+            pass  # it's running
+        else:
+            held.close()
+            return None
         return state["facing"] if state.get("facing") in FACINGS else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
+def take_lock():
+    """Off Linux: the lock only one webcam holds (an open file), or None when another has it."""
+    path = os.path.join(system.runtime_dir(), "handset", "webcam.lock")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    file = open(path, "w")
+    if not system.lock(file):
+        file.close()
+        return None
+    return file
+
+
 def available() -> str | None:
     """Why a phone's camera can't be a webcam here, or None when it can."""
+    if system.NAME == "Windows":
+        from .wincam import dll_path
+
+        return None if dll_path() else system.missing("")
     Gst.init(None)
     if not Gst.ElementFactory.find("pipewiresink"):
         return "Install gstreamer1.0-pipewire to use a phone's camera as a webcam."
@@ -140,6 +161,15 @@ class Webcam:
     # -- the camera on PipeWire
 
     def start(self) -> bool:
+        if not self._offer():
+            return False
+        self._write_state()
+        self.timers.append(GLib.timeout_add(int(1000 / IDLE_FPS), self._idle_frame))
+        self.timers.append(GLib.timeout_add(int(LOOK_EVERY_S * 1000), self._look))
+        debug("webcam:", self.name, "offered,", self.facing, "camera")
+        return True
+
+    def _offer(self) -> bool:
         Gst.init(None)
         self.out = Gst.parse_launch(
             f"appsrc name=src is-live=true format=time do-timestamp=true block=false "
@@ -155,13 +185,12 @@ class Webcam:
         sink.set_property("stream-properties", props)
         sink.set_property("client-name", "Handset")
         self.src = self.out.get_by_name("src")
-        if self.out.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-            return False
-        self._write_state()
-        self.timers.append(GLib.timeout_add(int(1000 / IDLE_FPS), self._idle_frame))
-        self.timers.append(GLib.timeout_add(int(LOOK_EVERY_S * 1000), self._look))
-        debug("webcam:", self.name, "offered,", self.facing, "camera")
-        return True
+        return self.out.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE
+
+    def _withdraw(self):
+        if self.out:
+            self.out.set_state(Gst.State.NULL)
+            self.out = None
 
     def stop(self):
         self.stopped = True
@@ -169,9 +198,7 @@ class Webcam:
             GLib.source_remove(timer)
         self.timers = []
         self._phone_off()
-        if self.out:
-            self.out.set_state(Gst.State.NULL)
-            self.out = None
+        self._withdraw()
         try:
             os.unlink(state_path(self.phone_id))
         except OSError:
@@ -187,6 +214,13 @@ class Webcam:
     def _push(self, data: bytes):
         if self.src:
             self.src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+
+    def _pass_on(self, buffer: Gst.Buffer):
+        """A picture of the phone's, to the camera."""
+        buffer = buffer.copy_deep()
+        buffer.pts = buffer.dts = Gst.CLOCK_TIME_NONE  # timed as it reaches the camera
+        if self.src:
+            self.src.emit("push-buffer", buffer)
 
     def _idle_frame(self):
         """Black while the phone's picture isn't coming, so a watching app never stalls."""
@@ -252,11 +286,8 @@ class Webcam:
     def _frame(self, appsink):
         sample = appsink.emit("pull-sample")
         if sample:
-            buffer = sample.get_buffer().copy_deep()
-            buffer.pts = buffer.dts = Gst.CLOCK_TIME_NONE  # timed as it reaches the camera
             self.last_frame = time.monotonic()
-            if self.src:
-                self.src.emit("push-buffer", buffer)
+            self._pass_on(sample.get_buffer())
         return Gst.FlowReturn.OK
 
     def _stream(self, session: int, h264src):
@@ -338,8 +369,47 @@ class Webcam:
         return GLib.SOURCE_REMOVE
 
 
+class WindowsWebcam(Webcam):
+    """The same, its pictures going to Handset's camera filter through shared memory (wincam.py): the
+    filter says there when an app is watching. Listed among the computer's cameras while it's on."""
+
+    def _offer(self) -> bool:
+        from . import wincam
+
+        why = wincam.register(f"{self.phone_name} camera")
+        if why:
+            debug("webcam:", why)
+            return False
+        self.shared = wincam.Shared.create()
+        self.look = lambda _name: "running" if self.shared.watched() else None
+        return True
+
+    def _withdraw(self):
+        from . import wincam
+
+        self.shared.close()
+        wincam.unregister()
+
+    def _push(self, data: bytes):
+        self.shared.write(data)
+
+    def _pass_on(self, buffer: Gst.Buffer):
+        there, data = buffer.map(Gst.MapFlags.READ)
+        if there:
+            try:
+                self.shared.write(data.data)
+            finally:
+                buffer.unmap(data)
+
+
 def tell(summary: str, body: str):
     """A desktop notification, Handset's."""
+    if system.NAME != "Linux":
+        from . import desk
+
+        if here := desk.here():
+            here.do("note", id="handset-webcam", app="Handset", title=summary, text=body, icon="", buttons=[], urgent=False)
+        return
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
@@ -356,13 +426,18 @@ def tell(summary: str, body: str):
 def switch(phone_id: str, facing: str | None):
     """The phone's camera as the webcam (`facing`: "back" or "front"), or not (None): a service of
     its own, so it outlives the window."""
+    from .apps import command
+
+    args = [*command(), "--webcam", phone_id] + (["--front"] if facing == "front" else [])
+    if system.NAME != "Linux":
+        off()
+        if facing in FACINGS:
+            subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
     unit = unit_name(phone_id)
     subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, timeout=10)
     if facing not in FACINGS:
         return
-    from .apps import command
-
-    args = [*command(), "--webcam", phone_id] + (["--front"] if facing == "front" else [])
     try:
         subprocess.run(["systemd-run", "--user", "--collect", "--quiet", f"--unit={unit}",
                         "--description=A phone's camera as a webcam (Handset)"] + args,
@@ -370,6 +445,22 @@ def switch(phone_id: str, facing: str | None):
     except (OSError, subprocess.SubprocessError):
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def off(within: float = 5.0) -> bool:
+    """Off Linux, where there's one webcam at a time and no services: whichever is on sees that what
+    says so (state_path) is gone, and ends. Whether it has."""
+    folder = os.path.dirname(state_path(""))
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        if name.startswith("handset-camera-"):
+            os.unlink(os.path.join(folder, name))
+    end = time.monotonic() + within
+    while not (held := take_lock()):
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    held.close()
+    return True
 
 
 def main(argv: list[str]) -> int:
@@ -383,6 +474,9 @@ def main(argv: list[str]) -> int:
     if why:
         print(why)
         tell("The phone's camera can't be a webcam", why)
+        return 1
+    if system.NAME != "Linux" and not (held := take_lock()):  # (held: until it ends)
+        print("A phone's camera is this computer's webcam already.")
         return 1
     from .android import find_serial
     from .service import DISCONNECTED, watch
@@ -409,14 +503,20 @@ def main(argv: list[str]) -> int:
     if phone and phone.platform != "android":
         print("Only an Android phone's camera can be a webcam.")
         return 1
-    webcam = Webcam(phone_id, phone.name if phone else "Phone", "front" if "--front" in argv else "back",
+    kind = Webcam if system.NAME == "Linux" else WindowsWebcam
+    webcam = kind(phone_id, phone.name if phone else "Phone", "front" if "--front" in argv else "back",
                     find_serial=lambda pid: find_serial(pid, getattr(known.get("phone"), "address", None)))
     known["webcam"] = webcam
-    for number in (signal.SIGTERM, signal.SIGINT):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)
+    if system.NAME == "Linux":
+        for number in (signal.SIGTERM, signal.SIGINT):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, loop.quit)
     if not webcam.start():
-        print("The camera couldn't be offered (PipeWire).")
+        print("The camera couldn't be offered" + (" (PipeWire)." if system.NAME == "Linux" else "."))
+        tell("The phone's camera can't be a webcam", "The computer didn't take it.")
         return 1
+    if system.NAME != "Linux":
+        system.when_told_to_go(loop.quit)
+        GLib.timeout_add(250, lambda: os.path.exists(state_path(phone_id)) or loop.quit() or GLib.SOURCE_REMOVE)  # off()
     loop.run()
     webcam.stop()
     phones.stop()
