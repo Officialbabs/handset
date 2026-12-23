@@ -261,7 +261,7 @@ fn browse(address: Option<IpAddr>, verbose: bool) -> Fallible<(IpAddr, u16)> {
     match found.as_slice() {
         [one] => Ok(*one),
         [] => Err("The iPhone isn't plugged in or on this Wi-Fi: plug it in, or unlock it and keep it near.".into()),
-        _ => Err("More than one iPhone is here: Handset needs the address Ada knows.".into()),
+        _ => Err("More than one iPhone is on this Wi-Fi, and Handset can't tell which this is: plug it in once.".into()),
     }
 }
 

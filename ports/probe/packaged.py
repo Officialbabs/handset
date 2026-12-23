@@ -207,6 +207,17 @@ def main():
     step("through pipes:", piped)
     if piped != "heard Zoë":
         report["errors"].append(f"through pipes it says {piped!r}")
+    # Its iPhone helper starts here (there's no iPhone, and on Windows none of Apple's own programs).
+    helper = os.path.join(os.path.dirname(HANDSET), "_internal", "handset-ios.exe") if WINDOWS else os.path.join(
+        os.path.dirname(HANDSET), "..", "Frameworks", "handset-ios")
+    try:
+        answer = subprocess.run([helper, "apps", "--udid", "00008101-000000000000001E"], env=env, capture_output=True, timeout=30)
+        words = (answer.stdout + answer.stderr).decode(errors="replace").strip()
+        step("the iPhone helper, with no iPhone:", words[:300])
+        if '"event"' not in words:
+            report["errors"].append(f"the iPhone helper ended with {answer.returncode}: {words[:500]!r}")
+    except (OSError, subprocess.SubprocessError) as error:
+        report["errors"].append(f"the iPhone helper: {error}")
     # Opened with no adb on the computer: its own window, then a phone's.
     first = handset(name="opened")
     wait("no adb to reach one with", "opened", 25, first)
