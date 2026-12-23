@@ -85,16 +85,10 @@ class Alongside:
         self.until("the phone's apps are among the computer's", lambda: self.names(self.launchers, ending), 40)
         self.files()
         if WINDOWS:
-            def song():
-                return any("Fake Song" in json.dumps(session) for session in self.asked("sessions")["sessions"])
-
-            if not self.until("Windows shows the phone's song", song):
-                # Why not: whether it's Windows' sound service, which a server may have off.
-                self.step("the media sessions there are:", self.asked("sessions"))
-                for command in (["sc", "query", "Audiosrv"], ["net", "start", "Audiosrv"]):
-                    done = subprocess.run(command, capture_output=True, timeout=30)
-                    self.step(" ".join(command), done.returncode, " ".join(done.stdout.decode(errors="replace").split())[:300])
-                self.until("with Windows' sound service, it shows the song", song, 10)
+            # Windows' media controls need its sound service, on in every Windows but some servers.
+            subprocess.run(["net", "start", "Audiosrv"], capture_output=True, timeout=30)
+            self.until("Windows shows the phone's song", lambda: any("Fake Song" in json.dumps(session)
+                                                                    for session in self.asked("sessions")["sessions"]))
             self.asked("press", "Fake Song", "pause")
             self.until("pressed there, the phone is told to pause", lambda: self.read("helper_commands.jsonl"), 10)
         if MAC:
