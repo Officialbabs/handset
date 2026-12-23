@@ -18,6 +18,15 @@ PLUGINS = ["app", "coreelements", "typefindfunctions", "videoconvertscale", "vid
            "opus", "audioconvert", "audioresample", "autodetect"]
 PLUGINS += ["applemedia", "osxaudio"] if MAC else ["d3d11", "d3d12", "wasapi2", "wasapi", "directsound"]
 
+# The files Handset is among the Finder's Open With for: any, as macOS 15 takes the first ones; macOS 26
+# goes by a file's own kind alone, so the everyday ones are named.
+OFFICE = "org.openxmlformats."
+KINDS = ["public.data", "public.content", "public.item", "public.archive", "public.zip-archive",
+         "public.jpeg", "public.png", "public.heic", "public.heif", "com.compuserve.gif", "org.webmproject.webp", "public.tiff",
+         "public.mpeg-4", "com.apple.quicktime-movie", "public.mp3", "com.apple.m4a-audio", "com.microsoft.waveform-audio",
+         "com.adobe.pdf", "public.plain-text", "public.comma-separated-values-text", "public.html", "public.rtf",
+         OFFICE + "wordprocessingml.document", OFFICE + "spreadsheetml.sheet", OFFICE + "presentationml.presentation"]
+
 binaries = [(os.path.join(PARTS, "handset-ios" if MAC else "handset-ios.exe"), ".")]
 datas, hidden = [], []
 if MAC:
@@ -58,9 +67,7 @@ if MAC:
                # In the Finder's Open With, for any file, and never what opens one by itself: to a nearby phone.
                "CFBundleDocumentTypes": [{"CFBundleTypeName": "File for a nearby phone", "CFBundleTypeRole": "Viewer",
                                           "LSHandlerRank": "Alternate",
-                                          # (public.data alone isn't taken to mean a photo, or a zip)
-                                          "LSItemContentTypes": ["public.data", "public.content", "public.item",
-                                                                 "public.archive", "public.zip-archive"]}],
+                                          "LSItemContentTypes": KINDS}],
                "LSApplicationCategoryType": "public.app-category.utilities",
                # What it's built on is what its libraries need at least.
                "LSMinimumSystemVersion": platform.mac_ver()[0].split(".")[0] + ".0",
