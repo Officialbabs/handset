@@ -481,6 +481,11 @@ def main(argv=None) -> int:
         one = One()
         if one.hand_over([argv[1], *map(os.path.abspath, argv[2:])] if argv[1:2] == ["--send"] else argv[1:]):
             return 0
+        bundle, inside, _program = os.path.abspath(sys.executable).partition("/Contents/MacOS/")
+        if os.environ.pop("HANDSET_LAUNCHED", None) and inside:
+            # Started by a phone app's own small app, macOS takes it for that one: as Handset, then.
+            one.stop()
+            return subprocess.call(["/usr/bin/open", "-n", "-a", bundle, "--args", *argv[1:]])
         app = App()
         app.one = one
         return app.run(argv)

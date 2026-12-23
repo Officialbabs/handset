@@ -1946,7 +1946,7 @@ class Send(_Link):
         sock = self.sock = socket.socket(family, kind, protocol)
         sock.setblocking(False)
         problem = sock.connect_ex(address)
-        if problem in (errno.EINPROGRESS, errno.EAGAIN):
+        if problem in (errno.EINPROGRESS, errno.EAGAIN, errno.EWOULDBLOCK):  # (Windows says the last)
             self.selector.register(sock, selectors.EVENT_WRITE, "connect")
             end = time.monotonic() + CONNECT_S
             while not any(key.data == "connect" for key, _mask in self.selector.select(TICK_S)):

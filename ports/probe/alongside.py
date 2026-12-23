@@ -48,7 +48,7 @@ class Alongside:
         while time.monotonic() < end:
             try:
                 seen = true()
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 seen = None
                 last = error
             else:
@@ -63,7 +63,7 @@ class Alongside:
 
     def asked(self, *args):
         """What handset-desk.exe reads back from Windows itself (win/src/test.rs)."""
-        done = subprocess.run([self.desk, "test", *args], env=self.env, capture_output=True, timeout=20)
+        done = subprocess.run([self.desk, "--test", *args], env=self.env, capture_output=True, timeout=20)
         lines = done.stdout.decode("utf-8", "replace").splitlines()
         return json.loads(lines[-1]) if lines else {}
 

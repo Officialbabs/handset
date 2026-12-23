@@ -19,6 +19,7 @@ from gi.repository import GLib
 from handset import androidmedia
 from handset.androidmedia import (MediaFollower, choose, helped, now_playing, parse_sessions, parse_song,
                                   split_description)
+from tests import stand_in
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MUSIC = "org.example.music"
@@ -144,7 +145,7 @@ class FollowTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = {key: os.environ.get(key) for key in ("HANDSET_ADB", "FAKEADB_DIR")}
-        os.environ["HANDSET_ADB"] = os.path.join(HERE, "fakeadb.py")
+        os.environ["HANDSET_ADB"] = stand_in("fakeadb.py")
         os.environ["FAKEADB_DIR"] = self.tmp.name
         self.shown = []
         self.follower = MediaFollower("FAKE7", self.shown.append)

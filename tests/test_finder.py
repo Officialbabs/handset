@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from gi.repository import GLib
 
@@ -37,13 +38,21 @@ class FakeUsbmuxd:
 
     def __init__(self, path: str, trusted: bool = True):
         self.trusted = trusted
-        self.server = socket.socket(socket.AF_UNIX)
-        self.server.bind(path)
+        if system.NAME == "Windows":  # where Apple's service is on a port
+            self.server = socket.create_server(("127.0.0.1", 0))
+            patch = mock.patch("handset.system.windows.USBMUXD", self.server.getsockname())
+            patch.start()
+            self.stop_patch = patch.stop
+        else:
+            self.server = socket.socket(socket.AF_UNIX)
+            self.server.bind(path)
+            self.stop_patch = lambda: None
         self.server.listen(8)
         self.listeners: list[socket.socket] = []
         threading.Thread(target=self._accept, daemon=True).start()
 
     def close(self):
+        self.stop_patch()
         self.server.close()
         for sock in self.listeners:
             sock.close()

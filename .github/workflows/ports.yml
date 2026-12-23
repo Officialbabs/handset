@@ -42,7 +42,7 @@ jobs:
           brew install --quiet gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme
           python="$(brew --prefix)/bin/$(basename "$(ls "$(brew --prefix)"/opt/pygobject3/lib | grep -E '^python3' | sort -V | tail -1)")"
           "$python" -m venv --system-site-packages build/venv
-          build/venv/bin/pip install --quiet pyinstaller -r ports/package/mac-needs.txt
+          build/venv/bin/pip install --quiet pyinstaller pillow -r ports/package/mac-needs.txt
           echo "PY=$PWD/build/venv/bin/python" >> "$GITHUB_ENV"
           wait $helpers || { tail -40 helpers.log; exit 1; }
           tail -4 helpers.log
@@ -125,7 +125,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base
             mingw-w64-ucrt-x86_64-gst-plugins-good mingw-w64-ucrt-x86_64-gst-plugins-bad
             mingw-w64-ucrt-x86_64-gst-libav mingw-w64-ucrt-x86_64-pyinstaller mingw-w64-ucrt-x86_64-nsis
-            mingw-w64-ucrt-x86_64-python-cryptography
+            mingw-w64-ucrt-x86_64-python-cryptography mingw-w64-ucrt-x86_64-python-pillow
       - name: Handset's helpers
         shell: bash
         run: sh ports/package/helpers.sh > helpers.log 2>&1 || { tail -60 helpers.log; exit 1; }
@@ -185,6 +185,7 @@ jobs:
           $worked = $LASTEXITCODE
           # Taken off while it runs without a window, as it would be.
           $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          if (-not (Test-Path $run)) { New-Item $run | Out-Null }
           Set-ItemProperty $run Handset "`"$place\Handset.exe`" --sync"
           $alongside = Start-Process "$place\Handset.exe" --sync -PassThru
           Start-Sleep 6

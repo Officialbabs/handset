@@ -11,8 +11,8 @@ from gi.repository import GLib
 
 from handset import ancs
 from handset.notifications import AndroidNotifications, parse_event, parse_record, worth_showing
+from tests import stand_in
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = "0|com.example.chat|7|null|10123"
 POSTED = ("1792850002.999  1583  4118 I notification_enqueue: [10123,4118,com.example.chat,7,NULL,0,"
           "Notification(channel=msgs shortcut=null contentView=null vibrate=null flags=0x10 color=0x00000000),0,1]")
@@ -102,7 +102,7 @@ class AndroidFollowTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved = {key: os.environ.get(key) for key in ("HANDSET_ADB", "FAKEADB_DIR")}
-        os.environ["HANDSET_ADB"] = os.path.join(HERE, "fakeadb.py")
+        os.environ["HANDSET_ADB"] = stand_in("fakeadb.py")
         os.environ["FAKEADB_DIR"] = self.tmp.name
         os.makedirs(os.path.join(self.tmp.name, "records"))
         with open(os.path.join(self.tmp.name, "records", KEY.replace("|", "_")), "w") as file:

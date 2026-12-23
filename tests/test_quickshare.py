@@ -537,7 +537,8 @@ class Sending(Loopback):
     def test_only_files_and_up_front(self):
         photo = self.file("photo.jpg", b"x")
         for paths, why in (([photo, self.source], "folders can't be sent (To send)"),
-                           ([os.path.join(self.source, "gone.jpg")], "can't read gone.jpg (No such file or directory)"),
+                           ([os.path.join(self.source, "gone.jpg")], "can't read gone.jpg (" + (
+                               "The system cannot find the file specified)" if sys.platform == "win32" else "No such file or directory)")),
                            ([], "nothing to send")):
             self.sender(paths).start()
             self.assertEqual(self.outcome(), [("failed", why)])

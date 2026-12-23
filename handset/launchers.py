@@ -160,7 +160,8 @@ def _make(paths: list[tuple[Wanted, str]]) -> set[str]:
         return _shortcuts(paths)
     from .macapp import make_launcher, register
 
-    made = {path for w, path in paths if make_launcher(path, w.ident, w.name, w.icon, [*apps.command(), *w.args])}
+    start = ["/usr/bin/env", "HANDSET_LAUNCHED=1", *apps.command()]  # (what that's for: __main__.main)
+    made = {path for w, path in paths if make_launcher(path, w.ident, w.name, w.icon, [*start, *w.args])}
     register(sorted(made))
     return made
 

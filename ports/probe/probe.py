@@ -356,7 +356,7 @@ def after_phone(window):
             return
         phone = android.AdbFiles(serial)
         sent, _where, trouble = phone.deliver([os.path.join(here, name)])
-        came = os.path.join(os.environ["FAKEADB_DIR"], "files", "sdcard", "Download", name)
+        came = os.path.join(os.environ["FAKEADB_DIR"], "sdcard", "Download", name)
         got = phone.fetch_file(f"/sdcard/Download/{name}", back)
         same = [open(path, "rb").read() == open(os.path.join(here, name), "rb").read() if path and os.path.exists(path) else False
                 for path in (came, got)]

@@ -71,15 +71,14 @@ class OfferedTest(unittest.TestCase):
 
     def on(self, name):
         module = importlib.import_module(f"handset.system.{name}")
-        windows = {"starts_at_sign_in": lambda: False}  # (its registry's only there)
+        own = {"starts_at_sign_in": lambda: False, "iphones": lambda: True}  # (asked of the system itself)
         for part in system.__all__:
             if part not in ("PARTS", "config_dir", "data_dir", "cache_dir", "runtime_dir", "prepare", "lock"):
                 if part == "desk" and module.NAME == "Windows":
                     # (Windows' own answer is only there on Windows: a laptop's, less its taskbar)
                     patch = mock.patch.object(system, part, lambda width, height: (1280, 672))
                 else:
-                    patch = mock.patch.object(system, part, windows.get(part, getattr(module, part))
-                                            if module.NAME == "Windows" else getattr(module, part))
+                    patch = mock.patch.object(system, part, own.get(part, getattr(module, part)))
                 patch.start()
                 self.addCleanup(patch.stop)
 

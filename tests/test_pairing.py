@@ -15,7 +15,6 @@ from handset.pairing import (AndroidWifi, IPhoneStep, ddi_folder, fetch_ddi, pai
                              wifi_by_cable)
 from tests import stand_in
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def spin(until, seconds=8.0):
@@ -140,7 +139,7 @@ class DiskImageTest(Temporary):
 class IPhoneStepTest(Temporary):
     def run_step(self, step, extra=()):
         events = []
-        IPhoneStep(os.path.join(HERE, "fakeios.py"), "UDID-1", step, events.append, list(extra)).start()
+        IPhoneStep(stand_in("fakeios.py"), "UDID-1", step, events.append, list(extra)).start()
         self.assertTrue(spin(lambda: events and events[-1]["event"] in ("done", "error"), 10))
         return events
 
@@ -160,6 +159,7 @@ class IPhoneStepTest(Temporary):
         self.assertTrue(os.path.exists(out))
 
 
+@unittest.skipUnless(system.NAME == "Linux", "Linux's autostart entry")
 class SignInTest(Temporary):
     def test_start_at_sign_in(self):
         self.assertFalse(phones.starts_at_sign_in())
