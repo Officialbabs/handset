@@ -26,6 +26,14 @@ Handset's windows offer only those.
 | An Android phone's camera as a webcam | yes | no: Apple's signing is needed | in apps that take DirectShow cameras |
 | Phone files in the desktop's search | yes | no | no |
 
+"Yes" is that it's built; what has been seen working is less. On GitHub's machines, with a pretend phone: the
+mirror and its window, notifications, media controls, launchers, the tray and the menu bar, the phone's folder,
+the webcam (in ffmpeg, Chrome and Edge), and Quick Share's two ends talking on one machine. **Not yet run anywhere:** everything
+that needs Bluetooth on Windows (an iPhone's notifications and what it plays, a phone's sound, Quick Share waking
+a phone), an iPhone on either system, a person's press on a notification, AirDrop's window on macOS, and Zoom,
+Teams or OBS with the webcam, and Quick Share with a real phone. On a person's own Mac and PC, only test build 1 has been opened, which had none of
+the desktop's half.
+
 How each is done is at the top of its file: `handset/desk.py` (what the desktop's half is asked, and says),
 `handset/macdesk.py` and `handset/macapp.py` (macOS, through PyObjC), `win/` (Windows' half, a program in Rust
 Handset talks to), `handset/deskparts.py` and `handset/background.py` (Handset's side of both),
@@ -73,6 +81,7 @@ recording, and `ports/probe/adbd.py` lets Google's own adb talk to it as to any 
     python ports/probe/suite.py                              the shared tests
     python ports/probe/probe.py OUT --adb ADB                Handset's window, measured, with pictures
     python ports/probe/packaged.py HANDSET OUT --adb FOLDER  a finished package, from outside
+    python ports/probe/firststart.py HANDSET OUT             a Mac's, opened again and again as if for the first time
     python ports/probe/desk.py HELPER OUT                    Windows' half of the desktop, read back
     python ports/probe/macdesk.py                            macOS's
     python ports/probe/folder.py                             a phone as a folder
