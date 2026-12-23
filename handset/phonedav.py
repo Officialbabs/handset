@@ -967,13 +967,20 @@ def _answering(command: list[str], user: str, password: str, within: float = 30)
     return code, said.decode(errors="replace").replace(password, "…").strip()
 
 
-def _run(*command: str, within: float = 15, pass_fds: tuple = ()) -> tuple[int, str]:
+def _run(*command: str, within: float = 15) -> tuple[int, str]:
     try:
-        done = subprocess.run(command, capture_output=True, timeout=within, stdin=subprocess.DEVNULL,
-                              pass_fds=pass_fds)
+        done = subprocess.run(command, capture_output=True, timeout=within, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as error:
         return -1, str(error)
     return done.returncode, (done.stderr + done.stdout).decode(errors="replace").strip()
+
+
+def mac_mounted(path: str) -> bool:
+    """Whether a folder is mounted there. Asked of the list of mounts: looking at one whose server is
+    gone can wait for ever."""
+    head, tail = os.path.split(os.path.abspath(path))
+    there = f" on {os.path.join(os.path.realpath(head), tail)} ("
+    return any(there in line for line in _run("/sbin/mount")[1].splitlines())
 
 
 class MacFolder(Folder):
@@ -982,10 +989,7 @@ class MacFolder(Folder):
     is listed again (as Finder does), not when asked for by name before that."""
 
     def mounted(self) -> bool:
-        # Asked of the list of mounts: looking at a folder whose server is gone can wait for ever.
-        head, tail = os.path.split(os.path.abspath(self.mountpoint))
-        there = f" on {os.path.join(os.path.realpath(head), tail)} ("
-        return any(there in line for line in _run("/sbin/mount")[1].splitlines())
+        return mac_mounted(self.mountpoint)
 
     def unmount(self):
         for command in (("/sbin/umount", self.mountpoint), ("/sbin/umount", "-f", self.mountpoint),
@@ -1009,23 +1013,11 @@ class MacFolder(Folder):
         return None
 
     def mount(self, url: str) -> tuple[int, str]:
-        """mount_webdav, told the password where no one else can read it: at its own prompt
-        (-i, on a terminal made for it), or else through a pipe, as macOS's NetFS does (-a)."""
+        """mount_webdav, told the password where no one else can read it: at its own prompt (-i),
+        on a terminal made for it."""
         # -S: no dialog if the server stops answering.
-        command = ["/sbin/mount_webdav", "-S", "-v", self.name]
-        code, said = _answering([*command, "-i", url, self.mountpoint], USER, self.server.password)
-        if code or not self.mounted():
-            debug("the phone's folder: not at its prompt:", code, said)
-            read, write = os.pipe()
-            try:
-                # (name, password, a proxy's name and password: each its length, then itself)
-                os.write(write, b"".join(len(word).to_bytes(4, "big") + word
-                                         for word in (USER.encode(), self.server.password.encode(), b"", b"")))
-                os.close(write)
-                code, said = _run(*command, "-a", str(read), url, self.mountpoint, within=30, pass_fds=(read,))
-            finally:
-                os.close(read)
-        return code, said
+        return _answering(["/sbin/mount_webdav", "-S", "-v", self.name, "-i", url, self.mountpoint],
+                          USER, self.server.password)
 
     def stop(self):
         if self.server:

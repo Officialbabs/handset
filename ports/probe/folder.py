@@ -426,11 +426,7 @@ def main():
     # A phone that refuses, then goes: nothing unsent is thrown away.
     phone = FolderPhone(storage)
     folder = kind(phone, mounted, os.path.join(top, "cache"))
-    if MAC:  # the other way in, should the prompt ever change: through a pipe
-        phonedav._answering = lambda *_: (1, "not tried")
-    began = time.monotonic()
     problem = folder.start()
-    print(f"started again in {time.monotonic() - began:.1f} s", flush=True)
     if check("mounted again", lambda: problem is None):
         where = folder.mountpoint
         check("listed again", lambda: "notes.txt" in os.listdir(where), 20)

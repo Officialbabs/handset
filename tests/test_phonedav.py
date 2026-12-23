@@ -14,7 +14,7 @@ from unittest import mock
 from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 
-from handset import phonedav
+from handset import phonedav, phonefs
 from handset.phonedav import MacFolder, Server, WindowsFolder
 
 from tests.test_phonefs import FolderPhone
@@ -276,6 +276,17 @@ class FolderTest(unittest.TestCase):
             mounts = [a for a in ran if a[0] == "/sbin/mount_webdav"]
             self.assertEqual(mounts[0][1:4], ("-S", "-v", "Test"))
             self.assertIsNone(folder.server)
+
+    def test_a_mac_s_folder_is_looked_for_in_the_list_of_mounts(self):
+        home = os.path.realpath(self.tmp.name if hasattr(self, "tmp") else tempfile.gettempdir())
+        phone = os.path.join(home, "Pixel 9")
+        listed = f"/dev/disk3s1 on / (apfs, local)\nhttp://127.0.0.1:5/x/ on {phone} (webdav, nodev, noexec)\n"
+        with mock.patch.object(phonedav, "_run", lambda *_command, **_more: (0, listed)), \
+                mock.patch.object(phonefs.system, "NAME", "macOS"), \
+                mock.patch.dict(os.environ, {"HANDSET_PHONES_FOLDER": home}), \
+                mock.patch.object(os.path, "ismount", side_effect=AssertionError("looked at, it could hang")):
+            self.assertEqual(phonefs.mounted_folder("Pixel 9"), phone)
+            self.assertIsNone(phonefs.mounted_folder("Pixel"))
 
     @unittest.skipIf(os.name == "nt", "the stand-in helper is a script")
     def test_a_windows_folder_and_its_helper(self):

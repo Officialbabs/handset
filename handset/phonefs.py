@@ -783,8 +783,12 @@ def cache_name(phone_id: str) -> str:
 def mounted_folder(name: str) -> str | None:
     """A phone's folder here, while it's there (mounted)."""
     path = os.path.join(phones_folder(), folder_name(name))
-    if system.NAME != "Linux":
-        return path if (os.path.ismount if system.NAME == "macOS" else os.path.isdir)(path) else None
+    if system.NAME == "macOS":
+        from .phonedav import mac_mounted
+
+        return path if mac_mounted(path) else None
+    if system.NAME == "Windows":
+        return path if os.path.isdir(path) else None
     try:
         with open("/proc/self/mounts") as file:
             mounts = {line.split()[1].encode().decode("unicode_escape") for line in file}
