@@ -60,6 +60,7 @@ jobs:
         run: |
           sh ports/package/package.sh "$PY"
           du -sh dist/Handset.app
+          mkdir -p logs && sh ports/package/parts.sh crates > logs/crates.txt && sh ports/package/parts.sh libraries "$PY" > logs/libraries.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: mac-seen, path: "out\nlogs", retention-days: 5}
@@ -133,7 +134,9 @@ jobs:
             mingw-w64-ucrt-x86_64-python-cryptography mingw-w64-ucrt-x86_64-python-pillow
       - name: Handset's helpers
         shell: bash
-        run: sh ports/package/helpers.sh > helpers.log 2>&1 || { tail -60 helpers.log; exit 1; }
+        run: |
+          sh ports/package/helpers.sh > helpers.log 2>&1 || { tail -60 helpers.log; exit 1; }
+          mkdir -p logs && sh ports/package/parts.sh crates > logs/crates.txt
       - name: Handset's shared tests
         run: python ports/probe/suite.py
       - name: Its window, with a real adb
@@ -151,6 +154,7 @@ jobs:
         if: always() && inputs.package
         run: |
           sh ports/package/package.sh python
+          sh ports/package/parts.sh libraries > logs/libraries.txt
           du -sh dist/Handset
           du -k dist/Handset/_internal/* | sort -n | tail -25
       - uses: actions/upload-artifact@v4

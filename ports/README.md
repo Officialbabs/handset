@@ -69,7 +69,8 @@ Anyway, and Windows for More info › Run anyway.
   phone's files, app windows, Wi-Fi, a dense screen and the graphics card's decoder. Most of those
   the test machines haven't got.
 - The packages carry GPL parts (FFmpeg with x264 and x265 among them), so the release says where their
-  source is, beside Handset's own.
+  source is, beside Handset's own. `ports/package/parts.sh` lists them all, with their versions; the
+  workflow keeps its lists in `logs/`.
 - Signing, if it's wanted.
 
 ## Testing
