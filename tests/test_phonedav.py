@@ -5,6 +5,7 @@ import base64
 import http.client
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -287,6 +288,39 @@ class FolderTest(unittest.TestCase):
                 mock.patch.object(os.path, "ismount", side_effect=AssertionError("looked at, it could hang")):
             self.assertEqual(phonefs.mounted_folder("Pixel 9"), phone)
             self.assertIsNone(phonefs.mounted_folder("Pixel"))
+
+    @unittest.skipIf(os.name == "nt", "a Mac's, in a shell")
+    def test_a_mac_s_folder_goes_though_handset_was_killed(self):
+        # (nothing's mounted there: the folder itself going is the last thing the shell does)
+        holds = ("import sys, time; from handset.phonedav import MacFolder; folder = MacFolder(None, sys.argv[1], '');"
+                 "folder._guarded(True); print('there', flush=True); time.sleep(60)")
+        with tempfile.TemporaryDirectory() as tmp:
+            there = os.path.join(tmp, "Phones of Zoë's", "Test $HOME")
+            os.makedirs(there)
+            handset = subprocess.Popen([sys.executable, "-c", holds, there], stdout=subprocess.PIPE,
+                                       cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            self.addCleanup(handset.stdout.close)
+            self.assertEqual(handset.stdout.readline().strip(), b"there")
+            time.sleep(0.3)
+            self.assertTrue(os.path.isdir(there))  # not before Handset ends
+            handset.kill()
+            handset.wait(5)
+            until = time.monotonic() + 8
+            while os.path.isdir(there) and time.monotonic() < until:
+                time.sleep(0.05)
+            self.assertFalse(os.path.isdir(there))
+
+    @unittest.skipIf(os.name == "nt", "a Mac's, in a shell")
+    def test_a_mac_s_next_folder_isn_t_taken_by_the_last_ones_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = MacFolder(FolderPhone(tmp), os.path.join(tmp, "Test"), "")
+            os.makedirs(folder.mountpoint)
+            folder._guarded(True)
+            shell = folder.guard
+            folder._guarded(False)
+            self.assertIsNotNone(shell.poll())  # ended, not only told to
+            time.sleep(0.2)
+            self.assertTrue(os.path.isdir(folder.mountpoint))
 
     @unittest.skipIf(os.name == "nt", "the stand-in helper is a script")
     def test_a_windows_folder_and_its_helper(self):

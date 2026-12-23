@@ -988,6 +988,30 @@ class MacFolder(Folder):
     file changed on the phone reads anew about a minute later, and a new one shows once its folder
     is listed again (as Finder does), not when asked for by name before that."""
 
+    # Should Handset end without a word (a crash, a forced quit), the folder would stay with nothing
+    # behind it, and whoever looked in it would wait: a shell beside it reads a pipe only Handset
+    # holds, and takes the folder away once that closes (as fusermount3's auto_unmount on Linux).
+    GUARD = """read -r _
+/sbin/umount -f "$0" 2>/dev/null || /usr/sbin/diskutil unmount force "$0" >/dev/null 2>&1
+/bin/rmdir "$0" 2>/dev/null"""
+
+    guard: subprocess.Popen | None = None
+
+    def _guarded(self, on: bool):
+        if on:
+            try:
+                self.guard = subprocess.Popen(["/bin/sh", "-c", self.GUARD, self.mountpoint], stdin=subprocess.PIPE,
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                              start_new_session=True)
+            except OSError as error:
+                debug("the phone's folder: nothing to take it away should Handset stop:", error)
+            return
+        guard, self.guard = self.guard, None
+        if guard:  # ended first: late, it would take away the next folder there
+            guard.kill()
+            guard.stdin.close()
+            guard.wait()
+
     def mounted(self) -> bool:
         return mac_mounted(self.mountpoint)
 
@@ -1010,6 +1034,7 @@ class MacFolder(Folder):
             self.unmount()
             self._end()
             return f"the phone's folder couldn't be mounted ({said or code})"
+        self._guarded(True)
         return None
 
     def mount(self, url: str) -> tuple[int, str]:
@@ -1022,6 +1047,7 @@ class MacFolder(Folder):
     def stop(self):
         if self.server:
             self.unmount()  # while the server still answers
+        self._guarded(False)
         self._end()
         self.phone.stop()
         try:

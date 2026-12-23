@@ -197,6 +197,9 @@ class Alongside:
         except subprocess.TimeoutExpired:
             self.errors.append("told to go, it stayed")
         if getattr(self, "folder", None):
-            self.until("the folder went with it", lambda: not os.path.exists(os.path.join(self.folder, "Download")), 10)
+            # (on a Mac by the list of mounts: looking in one with nothing behind it can wait, or say it's gone when it isn't)
+            self.until("the folder went with it", (lambda: not os.path.exists(os.path.join(self.folder, "Download"))) if WINDOWS
+                       else lambda: f"/{os.path.basename(self.folder)} (" not in subprocess.run(["/sbin/mount"], capture_output=True,
+                                                                                              text=True).stdout, 10)
         subprocess.run([self.program, "--forget-all" if WINDOWS else "--forget-apps"], env=self.env, timeout=60)
         self.until("the phone's apps are gone, once asked", lambda: not os.path.exists(self.launchers), 5)
