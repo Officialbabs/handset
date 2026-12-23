@@ -157,7 +157,7 @@ preferencesgroup > box > box.header > box > label { padding: 0; }
 preferencesgroup > box > box.header > box > label { font-size: 14px; font-weight: %STRONG%; color: var(--ada-sub); }
 preferencesgroup > box > box.header > box > label.dimmed, preferencesgroup > box > box.header > box > label.body {
     font-size: 12px; font-weight: 400; color: var(--ada-sub); margin-top: 4px; }
-preferencesgroup + preferencesgroup box.header { margin-top: 12px; }
+preferencesgroup + preferencesgroup > box > box.header { margin-top: 12px; }
 preferencesgroup.ada-first > box > box.header { margin-top: 0; }
 
 /* ---- Menus and popovers: raised, md 12, items 32 and corners 8, no line between groups ---- */
