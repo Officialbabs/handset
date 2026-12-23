@@ -18,7 +18,7 @@ libraries)
         # shellcheck disable=SC2086
         brew list --versions $named $(brew deps --union $named) | sort -u
         echo
-        "${2:-python3}" -m pip list --local --format=freeze
+        "${2:-python3}" -m pip list --format=freeze  # Homebrew's own Python parts too
     else
         pacman -Q | sed -n 's/^mingw-w64-ucrt-x86_64-//p'
     fi
