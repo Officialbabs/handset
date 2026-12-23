@@ -6,6 +6,7 @@ set -e
 cd "$(dirname "$0")/../.."
 PYTHON=${1:-python3}
 VERSION=$("$PYTHON" -c 'from handset import VERSION; print(VERSION)')
+[ -e build/parts/handset-ios ] || [ -e build/parts/handset-ios.exe ] || sh ports/package/helpers.sh
 "$PYTHON" ports/package/fetch.py build/parts
 "$PYTHON" ports/package/icons.py build/parts
 "$PYTHON" -m PyInstaller -y --log-level WARN --workpath build/work ports/package/handset.spec

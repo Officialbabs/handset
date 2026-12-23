@@ -1,0 +1,4 @@
+cryptography
+pyobjc-framework-Cocoa
+pyobjc-framework-MediaPlayer
+pyobjc-framework-UserNotifications

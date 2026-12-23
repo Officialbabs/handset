@@ -979,6 +979,17 @@ def forget_all():
         match([])
 
 
+def forget_computer():
+    """What Handset has told Windows of itself, taken back (its uninstaller): that it starts at
+    sign-in, and its name and icon for notifications."""
+    system.start_at_sign_in(False, [])
+    try:
+        subprocess.run([desk.helper_path(), "--forget"], timeout=20, stdin=subprocess.DEVNULL, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as error:
+        debug("the desktop's half didn't forget:", error)
+
+
 def main() -> int:
     if system.NAME != "Linux":
         from .background import main as background

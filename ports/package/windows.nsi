@@ -31,34 +31,60 @@ VIAddVersionKey LegalCopyright "GNU General Public License 3 or later"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE English
 
-; A Handset that's open holds its own file: it has to be closed first (silent: the installer stops).
-; GLib's session bus (gdbus.exe), which it started, ends by itself a few seconds after it.
+; Handset holds its own files while it runs. What it does without a window (Handset --sync) is told to go
+; (system/windows.py); its windows are the person's to close (silent: the installer stops). Its helpers,
+; and GLib's session bus (gdbus.exe), end by themselves a few seconds after it.
 !macro CLOSED un
 Function ${un}Closed
-  StrCpy $1 0
-  bus:
-  IfFileExists "$INSTDIR\_internal\gdbus.exe" 0 again
-  ClearErrors
-  FileOpen $0 "$INSTDIR\_internal\gdbus.exe" a
-  IfErrors 0 gone
-  IntOp $1 $1 + 1
-  IntCmp $1 24 again ; twelve seconds: Handset's open, then
-  Sleep 500
-  Goto bus
-  gone:
-  FileClose $0
+  StrCpy $2 0 ; how many half seconds more it may take
+  System::Call 'kernel32::OpenEventW(i 2, i 0, w "Local\HandsetGo") p .r0'
+  StrCmp $0 0 again
+  System::Call 'kernel32::SetEvent(p r0)'
+  System::Call 'kernel32::CloseHandle(p r0)'
+  StrCpy $2 30
   again:
-  IfFileExists "$INSTDIR\Handset.exe" 0 done
-  ClearErrors
-  FileOpen $0 "$INSTDIR\Handset.exe" a
-  IfErrors open
-  FileClose $0
-  Goto done
+  StrCpy $3 "$INSTDIR\Handset.exe"
+  Call ${un}Held
+  StrCmp $0 0 parts
+  StrCmp $2 0 open
+  IntOp $2 $2 - 1
+  Sleep 500
+  Goto again
   open:
   MessageBox MB_RETRYCANCEL "Handset is open. Close its windows, then try again." /SD IDCANCEL IDRETRY again
   SetErrorLevel 2
   Quit
+  parts:
+  StrCpy $2 24
+  part:
+  StrCpy $3 "$INSTDIR\_internal\gdbus.exe"
+  Call ${un}Held
+  StrCmp $0 0 0 wait
+  StrCpy $3 "$INSTDIR\_internal\handset-desk.exe"
+  Call ${un}Held
+  StrCmp $0 0 0 wait
+  StrCpy $3 "$INSTDIR\_internal\handset-ios.exe"
+  Call ${un}Held
+  StrCmp $0 0 done
+  wait:
+  IntOp $2 $2 - 1
+  Sleep 500
+  StrCmp $2 0 done part
   done:
+FunctionEnd
+
+; $0: 1 where the program $3 runs, 0 where it doesn't, or isn't there.
+Function ${un}Held
+  StrCpy $0 0
+  IfFileExists "$3" 0 not
+  ClearErrors
+  FileOpen $1 "$3" a
+  IfErrors 0 free
+  StrCpy $0 1
+  Goto not
+  free:
+  FileClose $1
+  not:
 FunctionEnd
 !macroend
 !insertmacro CLOSED ""
@@ -87,6 +113,7 @@ SectionEnd
 ; Handset's settings and its phones stay, for if it comes back.
 Section Uninstall
   Call un.Closed
+  ExecWait '"$INSTDIR\Handset.exe" --forget-all' ; the phones' apps in the Start menu, and what Windows knows of it
   RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\Handset.exe"
   Delete "$INSTDIR\uninstall.exe"

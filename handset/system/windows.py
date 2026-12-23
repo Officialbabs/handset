@@ -26,6 +26,7 @@ NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 SPI_GETWORKAREA = 0x30
 BELOW_NORMAL = 0x4000  # a priority class
 SIGN_IN = r"Software\Microsoft\Windows\CurrentVersion\Run"  # what starts at sign-in, in the person's registry
+TOLD_TO_GO = "Local\\HandsetGo"
 SWP_MOVE_ONLY = 0x01 | 0x04 | 0x10  # its size, its place among the others and what's in front as they are
 # Names Windows keeps for devices, whatever comes after a dot.
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
@@ -155,6 +156,26 @@ def show_in_folder(path: str) -> bool:
 
 def computer_name() -> str:
     return socket.gethostname() or os.environ.get("COMPUTERNAME") or "PC"
+
+
+def when_told_to_go(heard):
+    """`heard()` on GLib's main loop once Handset's installer wants its files (windows.nsi): what
+    has no window for the person to close is told by an event of this name."""
+    import threading
+
+    from gi.repository import GLib
+
+    kernel = ctypes.windll.kernel32
+    kernel.CreateEventW.restype = ctypes.c_void_p
+    event = kernel.CreateEventW(None, True, False, TOLD_TO_GO)
+    if not event:
+        return
+
+    def wait():
+        if kernel.WaitForSingleObject(ctypes.c_void_p(event), -1) == 0:
+            GLib.idle_add(heard)
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def starts_at_sign_in() -> bool | None:

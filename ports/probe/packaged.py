@@ -16,6 +16,8 @@ import tempfile
 import time
 import zlib
 
+from alongside import Alongside  # beside this file
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADB_PORT, PHONE_PORT = "5099", "5097"
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
@@ -41,6 +43,7 @@ if sys.platform.startswith("linux"):  # trying this script itself out
     env.update({key: os.environ[key] for key in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR",
                                                  "GDK_DEBUG", "GTK_A11Y", "ADW_DISABLE_PORTAL") if key in os.environ})
     env["PATH"] = home  # (/usr/bin may have an adb)
+env["HANDSET_BACKGROUND"] = "1"  # though it isn't the everyday one (packaged for macOS: in the menu bar)
 report = {"system": sys.platform, "steps": [], "notes": [], "errors": []}
 began = time.monotonic()
 running = []
@@ -174,6 +177,12 @@ def main():
             report["errors"].append(report["check"]["Google's adb"])
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         report["errors"].append(f"--check: {error}\n{getattr(error, 'stderr', b'') or b''!r}")
+    # Heard and answered through pipes, as its icon reader (Handset --sync-icons) must be.
+    piped = subprocess.run([HANDSET, "--check", "-"], env=env, timeout=30, input="Zoë\n".encode(), stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL).stdout.decode("utf-8", "replace").strip()
+    step("through pipes:", piped)
+    if piped != "heard Zoë":
+        report["errors"].append(f"through pipes it says {piped!r}")
     # Opened with no adb on the computer: its own window, then a phone's.
     first = handset(name="opened")
     wait("no adb to reach one with", "opened", 25, first)
@@ -236,6 +245,15 @@ def main():
         places("phones", first)
     if first.poll() is not None:
         report["errors"].append(f"it ended by itself ({first.returncode})")
+    # Then with no window: what it does alongside.
+    alongside = Alongside(env, OUT, HANDSET, step, report["errors"])
+    alongside.before()
+    if MAC:
+        stop(first)
+    without = handset("--background" if MAC else "--sync", name="alongside")
+    alongside.look(without)
+    desktop("alongside")
+    alongside.go(without)
     trouble = [line for line in said("without-adb").splitlines() if "Traceback" in line or "CRITICAL" in line]
     if trouble:
         report["errors"].append("\n".join(trouble[:5]) + "\n" + said("without-adb")[-2500:])

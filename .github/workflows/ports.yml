@@ -27,10 +27,24 @@ jobs:
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: GTK, libadwaita, GStreamer
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ios/target
+            win/target
+            ~/.cargo/registry
+          key: helpers-${{ runner.os }}-${{ hashFiles('ios/**', 'win/**') }}
+          restore-keys: helpers-${{ runner.os }}-
+      - name: GTK, libadwaita, GStreamer, and Handset's helper
         run: |
+          sh ports/package/helpers.sh > helpers.log 2>&1 & helpers=$!
           brew install --quiet gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme
-          echo "PY=$(brew --prefix)/bin/$(basename "$(ls "$(brew --prefix)"/opt/pygobject3/lib | grep -E '^python3' | sort -V | tail -1)")" >> "$GITHUB_ENV"
+          python="$(brew --prefix)/bin/$(basename "$(ls "$(brew --prefix)"/opt/pygobject3/lib | grep -E '^python3' | sort -V | tail -1)")"
+          "$python" -m venv --system-site-packages build/venv
+          build/venv/bin/pip install --quiet pyinstaller -r ports/package/mac-needs.txt
+          echo "PY=$PWD/build/venv/bin/python" >> "$GITHUB_ENV"
+          wait $helpers || { tail -40 helpers.log; exit 1; }
+          tail -4 helpers.log
       - name: Handset's shared tests
         run: '"$PY" ports/probe/suite.py'
       - name: Its window, with a real adb
@@ -43,9 +57,7 @@ jobs:
       - name: The package
         if: always() && inputs.package
         run: |
-          "$PY" -m venv --system-site-packages build/venv
-          build/venv/bin/pip install --quiet pyinstaller
-          sh ports/package/package.sh "$PWD/build/venv/bin/python"
+          sh ports/package/package.sh "$PY"
           du -sh dist/Handset.app
       - uses: actions/upload-artifact@v4
         if: always()
@@ -93,6 +105,14 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ios/target
+            win/target
+            ~/.cargo/registry
+          key: helpers-${{ runner.os }}-${{ hashFiles('ios/**', 'win/**') }}
+          restore-keys: helpers-${{ runner.os }}-
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -103,6 +123,10 @@ jobs:
             mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base
             mingw-w64-ucrt-x86_64-gst-plugins-good mingw-w64-ucrt-x86_64-gst-plugins-bad
             mingw-w64-ucrt-x86_64-gst-libav mingw-w64-ucrt-x86_64-pyinstaller mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-python-cryptography
+      - name: Handset's helpers
+        shell: bash
+        run: sh ports/package/helpers.sh > helpers.log 2>&1 || { tail -60 helpers.log; exit 1; }
       - name: Handset's shared tests
         run: python ports/probe/suite.py
       - name: Its window, with a real adb
@@ -157,6 +181,12 @@ jobs:
           Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Handset.lnk"
           python ports\probe\packaged.py "$place\Handset.exe" seen --adb "$env:ANDROID_HOME\platform-tools"
           $worked = $LASTEXITCODE
+          # Taken off while it runs without a window, as it would be.
+          $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          Set-ItemProperty $run Handset "`"$place\Handset.exe`" --sync"
+          $alongside = Start-Process "$place\Handset.exe" --sync -PassThru
+          Start-Sleep 6
+          "runs without a window: $(-not $alongside.HasExited)"
           Copy-Item "$place\uninstall.exe" .
           Start-Process .\uninstall.exe "/S _?=$place" -Wait
           if (Test-Path "$place") {
@@ -164,6 +194,12 @@ jobs:
             exit 1
           }
           "nothing left after uninstalling"
+          $left = @()
+          if ((Get-ItemProperty $run).Handset) { $left += "it still starts at sign-in" }
+          if (Test-Path HKCU:\Software\Classes\AppUserModelId\io.github.Officialbabs.Handset) { $left += "Windows still has its name" }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Phone Apps") { $left += "the phone's apps are still in the Start menu" }
+          if (Get-Process Handset, handset-desk, handset-ios -ErrorAction SilentlyContinue) { $left += "it still runs" }
+          if ($left) { $left -join "; "; exit 1 }
           exit $worked
       - uses: actions/upload-artifact@v4
         if: always()

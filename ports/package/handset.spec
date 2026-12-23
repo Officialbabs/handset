@@ -1,5 +1,5 @@
 # PyInstaller: Handset as an app of its own, with the Python, GTK, libadwaita and GStreamer it needs
-# inside. Run from the checkout, after fetch.py and icons.py have filled build/parts (package.sh).
+# inside. Run from the checkout, after helpers.sh, fetch.py and icons.py have filled build/parts (package.sh).
 import glob
 import os
 import platform
@@ -18,8 +18,14 @@ PLUGINS = ["app", "coreelements", "typefindfunctions", "videoconvertscale", "vid
            "opus", "audioconvert", "audioresample", "autodetect"]
 PLUGINS += ["applemedia", "osxaudio"] if MAC else ["d3d11", "d3d12", "wasapi2", "wasapi", "directsound"]
 
-binaries = []
-if not MAC:
+binaries = [(os.path.join(PARTS, "handset-ios" if MAC else "handset-ios.exe"), ".")]
+datas, hidden = [], []
+if MAC:
+    # What macdesk.py and macapp.py ask of macOS (PyObjC), named here as they're looked for only when used.
+    hidden += ["objc", "AppKit", "Foundation", "UserNotifications", "MediaPlayer"]
+else:
+    binaries.append((os.path.join(PARTS, "handset-desk.exe"), "."))
+    datas.append((os.path.join(PARTS, "handset.ico"), "."))  # its notifications' and the tray's
     # GLib starts this one, beside itself, for the session's bus: how a second Handset finds the first.
     binaries.append((shutil.which("gdbus"), "."))
 
@@ -29,9 +35,9 @@ a = Analysis(
     binaries=binaries,
     datas=[(os.path.join(ROOT, "handset", "look.css"), "handset"), (os.path.join(ROOT, "data", "icons"), "data/icons"),
            (os.path.join(ROOT, "data", "handset-media.jar"), "data"), (os.path.join(ROOT, "LICENSE"), "."),
-           (glob.glob(os.path.join(PARTS, "scrcpy-server-v*"))[0], "data")],
+           (glob.glob(os.path.join(PARTS, "scrcpy-server-v*"))[0], "data"), *datas],
     hiddenimports=["gi.repository.Rsvg", "gi.repository.GstApp", "gi.repository.GstVideo", "gi.repository.GstAllocators",
-                   "gi.repository.GdkPixbuf", "cairo"]
+                   "gi.repository.GdkPixbuf", "cairo", *hidden]
                   + [f"handset.{name[:-3]}" for name in os.listdir(os.path.join(ROOT, "handset"))
                      if name.endswith(".py") and not name.startswith("__")],
     hooksconfig={"gi": {"icons": ["Adwaita", "hicolor"], "themes": [], "languages": [],
@@ -51,4 +57,8 @@ if MAC:
                # What it's built on is what its libraries need at least.
                "LSMinimumSystemVersion": platform.mac_ver()[0].split(".")[0] + ".0",
                "NSLocalNetworkUsageDescription": "Handset looks for your phone on this Wi-Fi, and connects to it.",
-               "NSBonjourServices": ["_adb-tls-connect._tcp", "_adb-tls-pairing._tcp", "_adb._tcp"]})
+               "NSBonjourServices": ["_adb-tls-connect._tcp", "_adb-tls-pairing._tcp", "_adb._tcp",
+                                     "_remotepairing._tcp", "_remotepairing-manual-pairing._tcp",  # iPhones
+                                     "_FC9F5ED42C8A._tcp"],  # Quick Share
+               "NSAppleEventsUsageDescription": "Handset pauses the Mac's music when your phone plays, and plays "
+                                                "it again after."})

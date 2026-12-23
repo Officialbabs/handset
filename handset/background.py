@@ -92,6 +92,7 @@ def main() -> int:
     if background.here:
         background.here.listen("ended", ended)
     background.start()
+    system.when_told_to_go(loop.quit)
     loop.run()
     background.stop()
     desk.gone()

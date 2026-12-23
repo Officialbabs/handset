@@ -464,6 +464,12 @@ def main(argv=None) -> int:
 
         forget_all()
         return 0
+    if "--forget-all" in argv[1:]:  # Handset's uninstaller, on Windows
+        from .appsync import forget_all, forget_computer
+
+        forget_all()
+        forget_computer()
+        return 0
     if system.NAME == "macOS":
         from .one import One
 

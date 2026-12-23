@@ -225,8 +225,11 @@ def abstract(stream, name):
 
 
 def sync(stream):
-    """push and pull: the phone's files are FAKEADB_DIR/files/…, by their whole path there."""
+    """push and pull: the phone's files are FAKEADB_DIR/files/…, by their whole path there; its
+    storage's where fakeadb.py lists them."""
     def place(path):
+        if path.startswith("/sdcard"):
+            return folder("sdcard", path.removeprefix("/sdcard").strip("/"))
         return folder("files", path.strip("/"))
 
     while True:

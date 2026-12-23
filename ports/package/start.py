@@ -1,9 +1,11 @@
 """Handset as an app of its own on macOS and Windows: what PyInstaller's app starts.
 
-    Handset --check FILE     what this computer has for Handset, written down (for a report of a problem)
+    Handset --check FILE     what this computer has for Handset, written down (for a report of a problem);
+                             FILE "-": only whether it hears and answers another program, as its icon reader must
 """
 
 import os
+import stat
 import sys
 
 WINDOWS = sys.platform == "win32"
@@ -30,6 +32,14 @@ def nowhere() -> bool:
         return False
 
 
+def listened_to() -> bool:
+    """Whether another program reads what's printed (Handset itself, of its icon reader)."""
+    try:
+        return sys.stdout is not None and stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)
+    except (OSError, ValueError):
+        return False
+
+
 def keep_words():
     """What Handset prints, errors above all, in handset.log in its cache folder, after the last
     runs' (one that finds Handset open already, and goes, leaves the open one's words there)."""
@@ -41,7 +51,9 @@ def keep_words():
         file = open(path, mode, encoding="utf-8", errors="replace", buffering=1)
     except OSError:
         return
-    sys.stdout = sys.stderr = file
+    sys.stderr = file
+    if not listened_to():
+        sys.stdout = file
     try:
         os.dup2(file.fileno(), 2)  # the libraries' own words too
     except OSError:
@@ -82,6 +94,10 @@ def check(path: str):
 
 if nowhere():
     keep_words()
+if sys.argv[1:] == ["--check", "-"]:
+    for line in sys.stdin:
+        print("heard", line.strip(), flush=True)
+    sys.exit(0)
 if sys.argv[1:2] == ["--check"] and len(sys.argv) == 3:
     check(sys.argv[2])
     sys.exit(0)
