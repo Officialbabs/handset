@@ -182,12 +182,23 @@ jobs:
         with: {python-version: "3.13"}
       - uses: actions/download-artifact@v4
         with: {name: windows-package}
+      - name: The one before it, installed and running without a window
+        if: matrix.os == 'windows-2025'
+        run: |
+          Invoke-WebRequest https://github.com/Officialbabs/handset/releases/download/ports-test-2/Handset-windows-test-2-Setup.exe -OutFile before.exe
+          "the one before it: $((Start-Process .\before.exe /S -Wait -PassThru).ExitCode)"
+          $place = "$env:LOCALAPPDATA\Programs\Handset"
+          Set-Content "$place\_internal\from-before.txt" "gone once the new one is over it"
+          $before = Start-Process "$place\Handset.exe" --sync -PassThru
+          Start-Sleep 6
+          "it runs without a window: $(-not $before.HasExited)"
       - name: Installed, opened, taken off
         run: |
           $setup = (Get-ChildItem Handset-*-Setup.exe).FullName
           $took = Measure-Command { $script:done = Start-Process $setup /S -Wait -PassThru }
           "installed ($($done.ExitCode)) in $([int]$took.TotalSeconds) s"
           $place = "$env:LOCALAPPDATA\Programs\Handset"
+          if ($done.ExitCode -or (Test-Path "$place\_internal\from-before.txt")) { "it didn't go over the one before it"; exit 1 }
           Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Handset | Format-List DisplayName, DisplayVersion, EstimatedSize
           Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Handset.lnk"
           python ports\probe\packaged.py "$place\Handset.exe" seen --adb "$env:ANDROID_HOME\platform-tools"

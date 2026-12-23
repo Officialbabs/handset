@@ -1,6 +1,6 @@
 # Handset
 
-Handset brings Android phones and iPhones onto the Linux desktop. Each phone's screen appears live
+Handset brings Android phones and iPhones onto the desktop: Linux, macOS and Windows. Each phone's screen appears live
 in a native GTK 4 and libadwaita window, controlled with the mouse, touchpad and keyboard, and the
 phone joins the rest of the desktop: its apps in the launcher and dock, and its notifications,
 clipboard, files, sound and media. Nothing is installed on the phone. Handset works through adb on
@@ -9,9 +9,28 @@ Android, Apple's device services on the iPhone, and standard Bluetooth profiles.
 ![Phone apps from an Android phone and an iPhone, each in its own window on the desktop, with their icons in the dock and the music playing on a phone in the media controls](docs/screenshot.webp)
 
 **[Feature reference](FEATURES.md)**: every feature in detail, with the settings, shortcuts,
-command line, requirements and known limitations.
+command line, requirements and known limitations. It describes Handset on Linux;
+[what a Mac and Windows have](ports/README.md#what-each-system-has) is a table of its own.
 
 ## Installing
+
+### macOS and Windows
+
+Get Handset from [the latest release](https://github.com/Officialbabs/handset/releases/latest):
+
+- **Mac:** `Handset-0.5.0.dmg`, for Macs with an Apple chip (M1 or later) and macOS 15 or later. Open it
+  and drag Handset to Applications.
+- **Windows:** `Handset-0.5.0-Setup.exe`, for 64-bit Intel and AMD computers. Run it, and Handset is in
+  the Start menu.
+
+Neither is signed by a known developer yet, so both systems warn you the first time: on a Mac, go to System
+Settings › Privacy & Security and choose Open Anyway; on Windows, choose More info, then Run anyway.
+For an Android phone Handset offers to get adb, Google's own tool, and shows Google's terms first.
+
+Both are new. They've been tested on virtual machines with a pretend phone, and only an early build has
+been opened on a real Mac and PC with a real one: [what hasn't been tried yet](ports/README.md#what-each-system-has).
+
+### Linux
 
 On Ubuntu or Debian, Fedora, Arch (or EndeavourOS, Manjaro) and openSUSE, one command installs
 Handset and everything it needs:

@@ -1,6 +1,6 @@
 [package]
 name = "handset-camera"
-version = "0.3.0"
+version = "0.5.0"
 edition = "2024"
 description = "A phone's camera as a webcam on Windows: a DirectShow capture filter, registered for one user"
 license = "GPL-3.0-or-later"

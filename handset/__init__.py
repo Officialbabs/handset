@@ -8,6 +8,6 @@ DEFAULT_APP_ID = "io.github.Officialbabs.Handset"
 # HANDSET_APP_ID runs a separate instance for development.
 APP_ID = os.environ.get("HANDSET_APP_ID") or DEFAULT_APP_ID
 NAME = "Handset"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 system.prepare()
