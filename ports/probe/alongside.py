@@ -24,6 +24,14 @@ RECORD = f"""    NotificationRecord(0x0abc: pkg={CHAT} user=UserHandle{{0}} id=7
 """
 SONG = {"event": "media", "package": CHAT, "title": "Fake Song", "artist": "Fake Singer", "album": "", "duration": 195000,
         "state": 3, "position_now": 1000, "speed": 1.0, "actions": 0x337}
+# What macOS says plays, asked through Apple's own osascript (as in macdesk.py's probe).
+PLAYS = """ObjC.import('Foundation');
+$.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework').load;
+const R = $.NSClassFromString('MRNowPlayingRequest'), item = R.localNowPlayingItem;
+const info = item.isNil() ? null : item.nowPlayingInfo;
+const word = k => { const v = info.valueForKey('kMRMediaRemoteNowPlayingInfo' + k); return v.isNil() ? null : ObjC.unwrap(v) };
+JSON.stringify(info === null ? {} : {app: ObjC.unwrap(R.localNowPlayingPlayerPath.client.displayName),
+  title: word('Title'), artist: word('Artist'), playing: Boolean(R.localIsPlaying)})"""
 
 
 class Alongside:
@@ -89,6 +97,13 @@ class Alongside:
                 self.until("with Windows' sound service, it shows the song", song, 10)
             self.asked("press", "Fake Song", "pause")
             self.until("pressed there, the phone is told to pause", lambda: self.read("helper_commands.jsonl"), 10)
+        if MAC:
+            def plays():
+                done = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", PLAYS], capture_output=True, timeout=20)
+                words = done.stdout.decode(errors="replace").strip()
+                return words if "Fake Song" in words else None
+
+            self.until("macOS shows the phone's song", plays)
         self.write("records/" + KEY.replace("|", "_"), RECORD)
         self.write("events", f"{time.time() + 1:.3f}  1583  4118 I notification_enqueue: [10123,4118,{CHAT},7,NULL,0,"
                              "Notification(channel=msgs flags=0x10),0,1]\n", "a")
