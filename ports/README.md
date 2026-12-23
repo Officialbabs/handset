@@ -30,9 +30,9 @@ Handset's windows offer only those.
 mirror and its window, notifications, media controls, launchers, the tray and the menu bar, the phone's folder,
 the webcam (in ffmpeg, Chrome and Edge), and Quick Share's two ends talking on one machine. **Not yet run anywhere:** everything
 that needs Bluetooth on Windows (an iPhone's notifications and what it plays, a phone's sound, Quick Share waking
-a phone), an iPhone on either system, a person's press on a notification, AirDrop's window on macOS, and Zoom,
-Teams or OBS with the webcam, and Quick Share with a real phone. On a person's own Mac and PC, only test build 1 has been opened, which had none of
-the desktop's half.
+a phone), an iPhone on either system, a person's press on a notification, AirDrop's window on macOS, Zoom, Teams
+or OBS with the webcam, and Quick Share with a real phone. On a person's own Mac and PC only test build 1 has been
+opened, and it had none of the desktop's half.
 
 How each is done is at the top of its file: `handset/desk.py` (what the desktop's half is asked, and says),
 `handset/macdesk.py` and `handset/macapp.py` (macOS, through PyObjC), `win/` (Windows' half, a program in Rust
