@@ -8,7 +8,7 @@ import os
 import stat
 import sys
 
-WINDOWS = sys.platform == "win32"
+WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 MOST_WORDS = 1_000_000  # bytes of them kept
 if WINDOWS:
     # MSYS2's FFmpeg brings a library (ggml) that ends the program when it's loaded a second time,
@@ -60,6 +60,35 @@ def keep_words():
         pass
 
 
+def know_the_plugins():
+    """On a Mac: GStreamer's list of its plugins, made by a process of its own the first time. Making it
+    loads every plugin and lets most go again, and GTK, drawing meanwhile on a thread of its own, then
+    finds what they'd added to the Mac's classes gone, and ends Handset. The list is in the cache
+    folder: PyInstaller's place for it is inside the app, whose signature that breaks."""
+    import glob
+    import hashlib
+    import subprocess
+
+    plugins = os.environ.get("GST_PLUGIN_PATH", "")
+    try:
+        mark = f"{VERSION} {plugins} {os.stat(plugins).st_mtime_ns}"  # another app, or moved: another list
+    except OSError:
+        return
+    folder = system.cache_dir()
+    listed = os.path.join(folder, f"gstreamer-{hashlib.sha256(mark.encode()).hexdigest()[:12]}.bin")
+    os.environ["GST_REGISTRY"] = listed
+    if not os.path.exists(listed):
+        try:
+            os.makedirs(folder, exist_ok=True)
+            for old in glob.glob(os.path.join(glob.escape(folder), "gstreamer-*.bin")):
+                os.unlink(old)
+            subprocess.run([sys.executable, "--list-plugins"], stdin=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:
+            print("handset: the plugins couldn't be listed apart:", error, file=sys.stderr)
+    if os.path.exists(listed):
+        os.environ["GST_REGISTRY_UPDATE"] = "no"  # as it is: nothing looked through again
+
+
 def check(path: str):
     import json
     import locale
@@ -92,12 +121,22 @@ def check(path: str):
         json.dump(found, file, indent=1, ensure_ascii=False)
 
 
+if sys.argv[1:] == ["--list-plugins"]:
+    import gi
+
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+
+    Gst.init(None)
+    sys.exit(0)
 if nowhere():
     keep_words()
 if sys.argv[1:] == ["--check", "-"]:
     for line in sys.stdin:
         print("heard", line.strip(), flush=True)
     sys.exit(0)
+if MAC:
+    know_the_plugins()
 if sys.argv[1:2] == ["--check"] and len(sys.argv) == 3:
     check(sys.argv[2])
     sys.exit(0)

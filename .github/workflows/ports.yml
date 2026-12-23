@@ -91,6 +91,11 @@ jobs:
           mv ~/Library/Android ~/Library/Android.away  # Handset would find Android Studio's there, and ask for none
           prefix=$(brew --prefix); sudo mv "$prefix" "$prefix.away"
           "$(which python3)" ports/probe/packaged.py ~/Applications/Handset.app/Contents/MacOS/Handset seen --adb tools
+      - name: Opened again and again as if for the first time, its signature whole after
+        if: always()
+        run: |
+          "$(which python3)" ports/probe/firststart.py ~/Applications/Handset.app/Contents/MacOS/Handset seen/first
+          codesign --verify --deep --strict ~/Applications/Handset.app && echo "still signed whole"
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "tried-${{ matrix.os }}", path: seen, retention-days: 5}
