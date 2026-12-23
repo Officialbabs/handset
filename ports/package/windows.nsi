@@ -73,6 +73,22 @@ Function ${un}Closed
   done:
 FunctionEnd
 
+; Handset's parts gone. Its camera may be in use by a video app, which Windows lets be moved, not deleted:
+; out of the way, then, and gone the next time.
+Function ${un}PartsGone
+  RMDir /r "$INSTDIR\camera-before"
+  IfFileExists "$INSTDIR\_internal\handset-camera*.dll" 0 none
+  CreateDirectory "$INSTDIR\camera-before"
+  GetTempFileName $1 "$INSTDIR\camera-before"
+  Delete "$1"
+  CreateDirectory "$1"
+  Rename "$INSTDIR\_internal\handset-camera.dll" "$1\handset-camera.dll"
+  Rename "$INSTDIR\_internal\handset-camera-32.dll" "$1\handset-camera-32.dll"
+  RMDir /r "$INSTDIR\camera-before"
+  none:
+  RMDir /r "$INSTDIR\_internal"
+FunctionEnd
+
 ; $0: 1 where the program $3 runs, 0 where it doesn't, or isn't there.
 Function ${un}Held
   StrCpy $0 0
@@ -93,7 +109,7 @@ FunctionEnd
 Section
   Call Closed
   SetOutPath "$INSTDIR"
-  RMDir /r "$INSTDIR\_internal" ; the last version's own parts
+  Call PartsGone ; the last version's own parts
   File /r "${FROM}\*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Handset.lnk" "$INSTDIR\Handset.exe"
@@ -115,7 +131,7 @@ SectionEnd
 Section Uninstall
   Call un.Closed
   ExecWait '"$INSTDIR\Handset.exe" --forget-all' ; the phones' apps in the Start menu, and what Windows knows of it
-  RMDir /r "$INSTDIR\_internal"
+  Call un.PartsGone
   Delete "$INSTDIR\Handset.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

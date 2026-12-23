@@ -276,6 +276,8 @@ def main():
         stop(first)
     without = handset("--background" if MAC else "--sync", name="alongside")
     alongside.look(without)
+    if WINDOWS:
+        alongside.camera(handset)
     desktop("alongside")
     alongside.go(without)
     trouble = [line for line in said("without-adb").splitlines() if "Traceback" in line or "CRITICAL" in line]

@@ -25,6 +25,8 @@ if MAC:
     hidden += ["objc", "AppKit", "Foundation", "UserNotifications", "MediaPlayer"]
 else:
     binaries.append((os.path.join(PARTS, "handset-desk.exe"), "."))
+    # (as data: PyInstaller would look for what the 32-bit one needs among this computer's 64-bit parts)
+    datas += [(os.path.join(PARTS, name), ".") for name in ("handset-camera.dll", "handset-camera-32.dll")]
     datas.append((os.path.join(PARTS, "handset.ico"), "."))  # its notifications' and the tray's
     # GLib starts this one, beside itself, for the session's bus: how a second Handset finds the first.
     binaries.append((shutil.which("gdbus"), "."))

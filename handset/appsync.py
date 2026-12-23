@@ -981,8 +981,11 @@ def forget_all():
 
 def forget_computer():
     """What Handset has told Windows of itself, taken back (its uninstaller): that it starts at
-    sign-in, and its name and icon for notifications."""
+    sign-in, its camera, and its name and icon for notifications."""
+    from . import wincam
+
     system.start_at_sign_in(False, [])
+    wincam.unregister()
     try:
         subprocess.run([desk.helper_path(), "--forget"], timeout=20, stdin=subprocess.DEVNULL, capture_output=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

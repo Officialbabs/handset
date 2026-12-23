@@ -39,7 +39,10 @@ def scrcpy(command):
     video, _ = server.accept()
     video.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     video.sendall(b"\0" + struct.pack(">I", 0x68323634))
-    control, _ = server.accept()
+    if options.get("control") == "false":  # its camera, as a webcam
+        control = None
+    else:
+        control, _ = server.accept()
 
     def listen():
         with open(os.path.join(fakeadb.HERE, "control.bin"), "ab") as file:
@@ -47,7 +50,8 @@ def scrcpy(command):
                 file.write(data)
                 file.flush()
 
-    threading.Thread(target=listen, daemon=True).start()
+    if control:
+        threading.Thread(target=listen, daemon=True).start()
     if "new_display" in options:
         print(f"[server] INFO: New display: 1080x2400/425 (id={fakeadb.new_display()})", flush=True)
     video.sendall(struct.pack(">III", 0x80000000, *fakeadb.NATURAL))

@@ -1,0 +1,4 @@
+# The filter is loaded into other people's apps: the C runtime goes inside it, so none needs
+# to be on the computer. (Read when cargo is run from this folder.)
+[target.'cfg(windows)']
+rustflags = ["-C", "target-feature=+crt-static"]

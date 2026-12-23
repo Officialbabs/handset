@@ -9,7 +9,7 @@ import subprocess
 
 NAME = "Windows"
 HAS = frozenset({"notifications", "background", "auto_pause", "launchers", "files_folder", "nearby", "iphone",
-                 "bluetooth"})
+                 "bluetooth", "webcam"})
 DECODERS = {"h264": ("d3d12h264dec", "d3d11h264dec", "avdec_h264", "openh264dec"),
             "h265": ("d3d12h265dec", "d3d11h265dec", "avdec_h265", "libde265dec")}
 WHOLE_PICTURES = True  # Direct3D's decoders wait as macOS's do (mac.py)

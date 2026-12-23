@@ -32,6 +32,7 @@ jobs:
           path: |
             ios/target
             win/target
+            win/camera/target
             ~/.cargo/registry
           key: helpers-${{ runner.os }}-${{ hashFiles('ios/**', 'win/**') }}
           restore-keys: helpers-${{ runner.os }}-
@@ -110,6 +111,7 @@ jobs:
           path: |
             ios/target
             win/target
+            win/camera/target
             ~/.cargo/registry
           key: helpers-${{ runner.os }}-${{ hashFiles('ios/**', 'win/**') }}
           restore-keys: helpers-${{ runner.os }}-

@@ -105,9 +105,11 @@ def take_lock():
 def available() -> str | None:
     """Why a phone's camera can't be a webcam here, or None when it can."""
     if system.NAME == "Windows":
+        from .decoder import decoder
         from .wincam import dll_path
 
-        return None if dll_path() else system.missing("")
+        Gst.init(None)
+        return None if dll_path() and decoder("h264") else system.missing("")
     Gst.init(None)
     if not Gst.ElementFactory.find("pipewiresink"):
         return "Install gstreamer1.0-pipewire to use a phone's camera as a webcam."

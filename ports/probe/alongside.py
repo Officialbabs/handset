@@ -124,6 +124,43 @@ class Alongside:
         if self.until("a file is written there", written, 10):
             self.until("and reaches the phone", lambda: self.read("sdcard/Download/From the computer.txt") == "a computer's words")
 
+    def camera(self, start):
+        """The phone's camera as Windows' webcam: started as Handset's window starts it, its pictures
+        looked for where the camera's filter takes them (wincam.py; the filter itself: probe/wincam.py)."""
+        import ctypes
+        import mmap
+        import struct
+
+        size = 64 + 2 * 1280 * 720 * 2
+        process = start("--webcam", "FAKE7", name="webcam")
+        clock = ctypes.windll.kernel32.GetTickCount64
+        clock.restype = ctypes.c_uint64
+        there = {}
+
+        def offered():
+            memory = there.get("memory") or mmap.mmap(-1, size, tagname="Local\\HandsetCamera")
+            there["memory"] = memory
+            return memory[:4] == b"HCAM" and struct.unpack_from("Q", memory, 16)[0] > 0
+
+        def picture():
+            memory = there["memory"]
+            struct.pack_into("Q", memory, 32, clock())  # an app watching
+            newest = struct.unpack_from("Q", memory, 16)[0] & 1
+            at = 64 + newest * 1280 * 720 * 2
+            colours = len(set(memory[at + 1280 * 720:at + 1280 * 720 + 20000]))
+            return f"{colours} shades in part of it" if colours > 8 else None
+
+        if self.until("the camera is offered", offered):
+            self.until("watched, it shows the phone's picture", picture)
+        there["memory"].close()
+        for name in os.listdir(os.path.join(self.env["XDG_RUNTIME_DIR"], "handset")):
+            if name.startswith("handset-camera-"):  # as Handset's window switches it off
+                os.unlink(os.path.join(self.env["XDG_RUNTIME_DIR"], "handset", name))
+        try:
+            self.step("switched off, the webcam ended with", process.wait(10))
+        except subprocess.TimeoutExpired:
+            self.errors.append("switched off, the webcam stayed on")
+
     def go(self, process):
         """Told to go as the installer tells it, on Windows; on macOS as the system does."""
         began = time.monotonic()
