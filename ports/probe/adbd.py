@@ -248,7 +248,7 @@ def sync(stream):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as file:
                 while (piece := struct.unpack("<4sI", stream.read(8)))[0] == b"DATA":
-                    file.write(stream.read(piece[1]))
+                    file.write(stream.read(piece[1]) if piece[1] else b"")  # (an empty file has an empty piece)
             os.utime(path, (piece[1], piece[1]))
             stream.write(struct.pack("<4sI", b"OKAY", 0))
         elif kind == b"RECV":
