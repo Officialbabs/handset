@@ -163,24 +163,28 @@ def stop(process):
 
 def opens_files():
     """In the Finder's Open With, and never what a file opens with by itself."""
-    odd = os.path.join(OUT, "what.handsetprobe")
-    with open(odd, "wb") as file:
-        file.write(b"what")
-    script = f"""ObjC.import("AppKit");
-        const space = $.NSWorkspace.sharedWorkspace, file = $.NSURL.fileURLWithPath({json.dumps(odd)});
-        const all = space.URLsForApplicationsToOpenURL(file), first = space.URLForApplicationToOpenURL(file);
-        JSON.stringify([first.isNil() ? "" : first.path.js, all.js.map(url => url.path.js)])"""
     subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/"
                     "lsregister", "-f", HANDSET.partition("/Contents/")[0]], timeout=30)
+    files = [os.path.join(home, name) for name in ("photo.jpg", "paper.pdf", "words.txt", "film.mp4", "many.zip", "letter.docx")]
+    for path in files:
+        with open(path, "wb") as file:
+            file.write(b"x")
+    script = f"""ObjC.import("AppKit");
+        const space = $.NSWorkspace.sharedWorkspace;
+        JSON.stringify({json.dumps(files)}.map(path => {{
+            const file = $.NSURL.fileURLWithPath(path), first = space.URLForApplicationToOpenURL(file);
+            return [first.isNil() ? "" : first.path.js, space.URLsForApplicationsToOpenURL(file).js.map(url => url.path.js)]}}))"""
     said = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=30)
     try:
-        first, all_ = json.loads(said.stdout.decode())
+        answers = json.loads(said.stdout.decode())
     except ValueError:
         report["errors"].append("what opens a file: " + said.stderr.decode(errors="replace"))
         return
-    step("a strange file opens with:", first or "nothing", "- and may with:", all_)
-    if "Handset" in first or not any("Handset" in app for app in all_):
-        report["errors"].append("Handset should be among what may open a file, and never the first")
+    for path, (first, all_) in zip(files, answers):
+        offered = any("Handset" in app for app in all_)
+        step(os.path.basename(path), "opens with", os.path.basename(first) or "nothing", "- Handset", "offered" if offered else "NOT offered")
+        if "Handset" in first or not offered:
+            report["errors"].append(f"{os.path.basename(path)}: Handset should be offered, and never the first ({first})")
 
 
 def main():

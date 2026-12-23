@@ -57,7 +57,10 @@ if MAC:
                "NSHighResolutionCapable": True,
                # In the Finder's Open With, for any file, and never what opens one by itself: to a nearby phone.
                "CFBundleDocumentTypes": [{"CFBundleTypeName": "File for a nearby phone", "CFBundleTypeRole": "Viewer",
-                                          "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.data"]}],
+                                          "LSHandlerRank": "Alternate",
+                                          # (public.data alone isn't taken to mean a photo, or a zip)
+                                          "LSItemContentTypes": ["public.data", "public.content", "public.item",
+                                                                 "public.archive", "public.zip-archive"]}],
                "LSApplicationCategoryType": "public.app-category.utilities",
                # What it's built on is what its libraries need at least.
                "LSMinimumSystemVersion": platform.mac_ver()[0].split(".")[0] + ".0",
