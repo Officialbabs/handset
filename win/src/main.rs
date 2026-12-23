@@ -13,6 +13,7 @@
 #![windows_subsystem = "windows"]
 
 mod beacon;
+mod cloud;
 mod common;
 mod desk;
 mod gatt;
@@ -29,6 +30,7 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         Some("shortcut") => shell::done(shell::shortcut(&args[1..])),
         Some("shortcuts") => shell::shortcuts(),
+        Some("files") => cloud::run(&args[1..]),
         Some("window") => shell::done(shell::window(&args[1..])),
         Some("--forget") => shell::done(shell::forget()),
         Some("--test") => test::run(&args[1..]),
