@@ -53,7 +53,7 @@ for path in sorted(set(glob.glob(REPORTS)) - before):
     with open(path) as file:
         report = json.loads(file.read().split("\n", 1)[1])
     thread = next((t for t in report["threads"] if t.get("triggered")), {"frames": []})
-    crashes.append((thread.get("name") or thread.get("queue"), [f.get("symbol") for f in thread["frames"][:5]]))
+    crashes.append((report.get("procName"), thread.get("name") or thread.get("queue"), [f.get("symbol") for f in thread["frames"][:5]]))
 stayed = ends.count("open")
 print(f"opened {len(ends)} times as if for the first: {stayed} stayed open; the others ended with "
       f"{[end for end in ends if end != 'open']}; {len(crashes)} crash reports")
