@@ -835,7 +835,7 @@ class Names(unittest.TestCase):
         self.assertEqual(qs.file_type("application/octet-stream", "B.APK"), qs.ANDROID_APP)
         self.assertEqual(qs.file_type("application/pdf", "a.pdf"), 0)
         self.assertEqual(qs.shown_name("/home/sam/Photos/"), "Photos")
-        self.assertEqual(qs.shown_name(os.fsdecode(b"/tmp/caf\xe9.txt")), "caf\ufffd.txt")
+        self.assertEqual(qs.shown_name("/tmp/caf\udce9.txt"), "caf\ufffd.txt")
 
     def test_the_finders_bluetooth_advertisement_is_its_own(self):
         finder = qs.Finder(print, print)

@@ -5,17 +5,32 @@ What differs from system to system is in `handset/system/`: `linux.py`, `mac.py`
 give the same names, and the rest of Handset asks there. `system.HAS` lists the parts a system has;
 Handset's windows offer only those.
 
-## What the first version has
+## What each system has
 
-| | Linux | macOS and Windows |
-|---|---|---|
-| Android phones, by cable and Wi-Fi, several at once | yes | yes |
-| Touch, keyboard, clipboard (text, images), screenshots | yes | yes |
-| Phone apps in windows of their own, desktop view | yes | yes |
-| Phone files window, sound here, phone screen off | yes | yes |
-| iPhones, notifications, media controls | yes | not yet |
-| Phone apps among the computer's, phone files in the file manager | yes | not yet |
-| AirDrop and Quick Share, Bluetooth, the camera as a webcam | yes | no |
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Android phones, by cable and Wi-Fi, several at once | yes | yes | yes |
+| Touch, keyboard, clipboard (text, images), screenshots | yes | yes | yes |
+| Phone apps in windows of their own, desktop view | yes | yes | yes |
+| Phone files window, sound here, phone screen off | yes | yes | yes |
+| iPhones, by cable and Wi-Fi | yes | yes | with Apple Devices or iTunes |
+| Android phones' notifications, and what they play | yes | yes | yes |
+| iPhones' notifications, and what they play (Bluetooth) | yes | no: macOS keeps it for itself | yes |
+| One thing playing at a time | yes | Music and Spotify | yes |
+| Phone apps among the computer's | yes | in Applications › Phone Apps | in the Start menu |
+| A phone as a folder | yes | in the Finder | in the File Explorer |
+| Running without a window | yes | in the menu bar | by the clock |
+| Quick Share, both ways | yes | yes | yes |
+| AirDrop | with Owly | the Mac's own; Handset opens it to send | no: a PC's Wi-Fi can't |
+| A phone's sound over Bluetooth | yes | no | yes |
+| An Android phone's camera as a webcam | yes | no: Apple's signing is needed | in apps that take DirectShow cameras |
+| Phone files in the desktop's search | yes | no | no |
+
+How each is done is at the top of its file: `handset/desk.py` (what the desktop's half is asked, and says),
+`handset/macdesk.py` and `handset/macapp.py` (macOS, through PyObjC), `win/` (Windows' half, a program in Rust
+Handset talks to), `handset/deskparts.py` and `handset/background.py` (Handset's side of both),
+`handset/phonedav.py` (a phone as a folder), `handset/launchers.py`, `handset/wincam.py` and `win/camera/` (the
+webcam), and `ios/src/network.rs` (looking round the network without Avahi).
 
 adb isn't in the package: Google's terms don't let others hand it out. An adb already on the
 computer is used (the PATH's, Android Studio's, Homebrew's); without one Handset offers to get
@@ -25,10 +40,12 @@ Google's own, shows Google's terms, and checks what comes against the checksum i
 ## Building
 
 On macOS, with Homebrew's `gtk4 libadwaita pygobject3 py3cairo librsvg gstreamer adwaita-icon-theme`
-and PyInstaller in a virtual environment that sees them; on Windows in MSYS2's UCRT64 shell, with the
-packages `.github/workflows/ports.yml` lists:
+and, in a virtual environment that sees them, PyInstaller and `ports/package/mac-needs.txt`; on Windows in
+MSYS2's UCRT64 shell, with the packages `.github/workflows/ports.yml` lists. The helpers need Rust (on
+Windows, with Microsoft's compiler, and built in Git's own shell):
 
 ```sh
+sh ports/package/helpers.sh            # handset-ios, and on Windows handset-desk.exe and the camera
 sh ports/package/package.sh PYTHON     # dist/Handset-VERSION.dmg or dist/Handset-VERSION-Setup.exe
 ```
 
@@ -56,6 +73,10 @@ recording, and `ports/probe/adbd.py` lets Google's own adb talk to it as to any 
     python ports/probe/suite.py                              the shared tests
     python ports/probe/probe.py OUT --adb ADB                Handset's window, measured, with pictures
     python ports/probe/packaged.py HANDSET OUT --adb FOLDER  a finished package, from outside
+    python ports/probe/desk.py HELPER OUT                    Windows' half of the desktop, read back
+    python ports/probe/macdesk.py                            macOS's
+    python ports/probe/folder.py                             a phone as a folder
+    python ports/probe/wincam.py                             the webcam, in ffmpeg, Chrome and Edge
 
 What Handset prints on a computer without a terminal is in `handset.log`, in its cache folder
 (`~/Library/Caches/Handset`, `%LOCALAPPDATA%\Handset\cache`); `HANDSET_DEBUG=1` has it say more, and
