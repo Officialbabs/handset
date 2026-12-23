@@ -39,9 +39,10 @@ Anyway, and Windows for More info › Run anyway.
 
 ## Before a release
 
-- A person tries it with a phone, on a Mac and on a Windows PC with a graphics card: none of that has
-  been done. Touch, a touchpad, sound, a dense screen and the graphics card's decoder are what the
-  test machines haven't got.
+- A person tries it with a phone, on a Mac and on a Windows PC. Test build 1 opened and showed a phone
+  on one of each. Still to try there: touch, a touchpad, the keyboard, copy and paste, sound, the
+  phone's files, app windows, Wi-Fi, a dense screen and the graphics card's decoder. Most of those
+  the test machines haven't got.
 - The packages carry GPL parts (FFmpeg with x264 and x265 among them), so the release says where their
   source is, beside Handset's own.
 - Signing, if it's wanted.
