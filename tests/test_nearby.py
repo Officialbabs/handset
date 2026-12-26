@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from gi.repository import GLib
 
@@ -473,6 +474,38 @@ class NearbyTest(unittest.TestCase):
         self.assertTrue(self.near.visible)
         self.assertIsNone(self.near.airdrop)
         self.assertEqual(len(self.notes.find("AirDrop stopped")), 1)
+
+    def test_turned_on_again_the_one_before_doesnt_end_it(self):
+        """Turned on while it was on: the radio before gives way, and says it's gone a moment
+        later, when the new one is already up. It isn't the new one that went."""
+        made = []
+
+        class Drop(FakeReceiver):
+            def __init__(self, _name, _folder, _on_offer, _on_done, on_down):
+                super().__init__()
+                self.on_down = on_down
+                made.append(self)
+
+            def start(self, _seconds):
+                return None
+
+        self.near.airdrop_maker = nearby._airdrop
+        with mock.patch.object(airdrop, "AirDrop", Drop), mock.patch.object(nearby.system, "NAME", "Linux"):
+            self.near.show(600)
+            self.near.show(600)
+        self.assertTrue(made[0].stopped)
+        made[0].on_down(None)
+        turn()
+        self.assertIs(self.near.airdrop, made[1])
+        self.assertEqual(self.switch(), (True, "10 min left"))
+        self.near.hide()
+        self.assertTrue(made[1].stopped)
+        # Its own going still counts.
+        with mock.patch.object(airdrop, "AirDrop", Drop), mock.patch.object(nearby.system, "NAME", "Linux"):
+            self.near.show(600)
+        made[2].on_down("the radio went down")
+        turn()
+        self.assertEqual(self.switch(), (True, nearby.ANDROID_ONLY))
 
     def test_offer_words(self):
         self.assertEqual(nearby.offer_words(FakeOffer(files=[("a", 1500, ""), ("b", 2500, "")])), "2 files (4.0 KB)")

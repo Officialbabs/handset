@@ -309,8 +309,8 @@ class Nearby:
     def done(self, offer, paths: list[str] | None, why: str | None):
         GLib.idle_add(self._done, offer, paths, why)
 
-    def down(self, kind: str, why: str | None):
-        GLib.idle_add(self._down, kind, why)
+    def down(self, kind: str, why: str | None, receiver=None):
+        GLib.idle_add(self._down, kind, why, receiver)
 
     def _ask(self, kind: str, offer):
         if not self.visible:
@@ -370,7 +370,9 @@ class Nearby:
             self._say(f"Nothing came from {offer.sender}", why[:1].upper() + why[1:] + ".")
         return False
 
-    def _down(self, kind: str, why: str | None):
+    def _down(self, kind: str, why: str | None, receiver=None):
+        if receiver is not None and receiver is not self.airdrop:
+            return False  # one stopped before, saying so only now: the one that's on is another
         if kind == "airdrop" and self.airdrop:
             self.airdrop = None
             if why:
@@ -402,7 +404,7 @@ def _airdrop(nearby: Nearby, seconds: int):
     from . import airdrop
 
     receiver = airdrop.AirDrop(nearby.name, nearby.folder, lambda offer: nearby.offered("airdrop", offer),
-                               nearby.done, lambda why: nearby.down("airdrop", why))
+                               nearby.done, lambda why: nearby.down("airdrop", why, receiver))
     return receiver.start(seconds) or receiver
 
 
