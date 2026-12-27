@@ -18,9 +18,9 @@ command line, requirements and known limitations. It describes Handset on Linux;
 
 Get Handset from [the latest release](https://github.com/Officialbabs/handset/releases/latest):
 
-- **Mac:** `Handset-0.5.0.dmg`, for Macs with an Apple chip (M1 or later) and macOS 15 or later. Open it
+- **Mac:** `Handset-0.5.1.dmg`, for Macs with an Apple chip (M1 or later) and macOS 15 or later. Open it
   and drag Handset to Applications.
-- **Windows:** `Handset-0.5.0-Setup.exe`, for 64-bit Intel and AMD computers. Run it, and Handset is in
+- **Windows:** `Handset-0.5.1-Setup.exe`, for 64-bit Intel and AMD computers. Run it, and Handset is in
   the Start menu.
 
 Neither is signed by a known developer yet, so both systems warn you the first time: on a Mac, go to System

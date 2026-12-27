@@ -21,7 +21,7 @@ jobs:
   mac:
     if: contains(inputs.only, 'mac')
     runs-on: macos-15  # what the package is built on is the oldest macOS it opens on
-    timeout-minutes: 14
+    timeout-minutes: 25  # the first run on a repository builds the helpers from nothing
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
@@ -104,7 +104,7 @@ jobs:
   windows:
     if: contains(inputs.only, 'windows')
     runs-on: windows-2025
-    timeout-minutes: 18
+    timeout-minutes: 30
     env:
       PYTHONUTF8: "1"  # as the package has it
     defaults:
@@ -185,7 +185,7 @@ jobs:
       - name: The one before it, installed and running without a window
         if: matrix.os == 'windows-2025'
         run: |
-          Invoke-WebRequest https://github.com/Officialbabs/handset/releases/download/ports-test-2/Handset-windows-test-2-Setup.exe -OutFile before.exe
+          Invoke-WebRequest https://github.com/Officialbabs/handset/releases/download/v0.5.0/Handset-0.5.0-Setup.exe -OutFile before.exe
           "the one before it: $((Start-Process .\before.exe /S -Wait -PassThru).ExitCode)"
           $place = "$env:LOCALAPPDATA\Programs\Handset"
           Set-Content "$place\_internal\from-before.txt" "gone once the new one is over it"
