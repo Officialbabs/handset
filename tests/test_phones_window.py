@@ -3,6 +3,7 @@ Windows nothing that does nothing there."""
 
 import importlib
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -50,6 +51,25 @@ def inside(widget):
         yield child
         yield from inside(child)
         child = child.get_next_sibling()
+
+
+def widen(window, width):
+    """An open window made this wide: on Windows as a person's drag does it, for a new default size
+    leaves an open window as it is there."""
+    if sys.platform != "win32":
+        window.set_default_size(width, window.get_height())
+        return
+    import ctypes
+    from ctypes import wintypes
+    user, box, there = ctypes.windll.user32, wintypes.RECT(), []
+    kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.EnumThreadWindows(ctypes.windll.kernel32.GetCurrentThreadId(),
+                           kind(lambda handle, _: there.append(wintypes.HWND(handle)) or True), 0)
+    handle, = (each for each in there if user.IsWindowVisible(each))
+    user.GetWindowRect(handle, ctypes.byref(box))
+    more = round((width - window.get_width()) * window.get_surface().get_scale())
+    size_only = 0x0002 | 0x0004 | 0x0010  # SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE
+    user.SetWindowPos(handle, None, 0, 0, box.right - box.left + more, box.bottom - box.top, size_only)
 
 
 def turn(done, seconds=5):
@@ -152,8 +172,9 @@ class OfferedTest(unittest.TestCase):
         self.assertTrue(turn(lambda: window.narrow and button_under()))
         row = window.rows[0]
         self.assertTrue(turn(lambda: phones.words_box(row).get_width() > 110))
-        window.set_default_size(phones.NARROW + 40, 700)
-        self.assertTrue(turn(lambda: not window.narrow and not button_under()))
+        widen(window, phones.NARROW + 40)
+        self.assertTrue(turn(lambda: not window.narrow and not button_under()),
+                        f"{window.get_width()} wide, narrow: {window.narrow}")
 
     def test_the_count_is_of_phones_reached_now(self):
         self.on("linux")
