@@ -39,6 +39,10 @@ SWITCHES = (
 NEEDS = {"phone_notifications": "notifications", "auto_pause": "auto_pause", "phone_files": "files_folder"}
 
 
+# A window this wide or less: a phone's button goes under its words, which it would leave no room.
+NARROW = 480
+
+
 def offered(key: str) -> bool:
     """Whether a switch does anything on this system."""
     return NEEDS.get(key) is None or NEEDS[key] in system.HAS
@@ -155,6 +159,14 @@ def phone_picture(phone: Phone, size: int, **props) -> Gtk.Image:
 
     texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(phone_icon(phone.name, phone.platform, size * 2)))
     return Gtk.Image(paintable=texture, pixel_size=size, css_classes=["ada-picture"], **props)
+
+
+def words_box(row: Adw.ActionRow) -> Gtk.Box | None:
+    """Where a row keeps its title and subtitle (libadwaita's box.title, as look.css knows it)."""
+    child = row.get_child().get_first_child()
+    while child and not (isinstance(child, Gtk.Box) and child.has_css_class("title")):
+        child = child.get_next_sibling()
+    return child
 
 
 def action_row(title: str, icon: str | None, act, cue: str | None = None, destructive: bool = False) -> Adw.ActionRow:
@@ -294,6 +306,11 @@ class PhonesWindow(Adw.ApplicationWindow):
         self.rows: list[Gtk.Widget] = []
         self.waiting_rows: list[Gtk.Widget] = []
         self.pages: dict[str, PhonePage] = {}
+        self.narrow = False
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(f"max-width: {NARROW}sp"))
+        narrow.connect("apply", lambda _b: self._narrowed(True))
+        narrow.connect("unapply", lambda _b: self._narrowed(False))
+        self.add_breakpoint(narrow)
 
         self.nav = Adw.NavigationView()
         self.toasts = Adw.ToastOverlay(child=self.nav)
@@ -350,6 +367,10 @@ class PhonesWindow(Adw.ApplicationWindow):
         for page in self.pages.values():
             page.update(page.phone)
 
+    def _narrowed(self, narrow: bool):
+        self.narrow = narrow
+        self._fill_phones()
+
     def _fill_phones(self):
         for row in self.rows:
             self.phones_group.remove(row)
@@ -372,28 +393,39 @@ class PhonesWindow(Adw.ApplicationWindow):
             self.phones_group.add(row)
         self.add_button.set_visible(bool(self.phones))
         app = self.get_application()
-        connected = sum(1 for phone in self.phones if app.is_connected(phone.id))
+        connected = sum(1 for phone in self.phones if phone.online and app.is_connected(phone.id))
         count = len(self.phones)
         self.page.set_subtext(f"{count} phone{'s' if count != 1 else ''}, {connected} connected" if count else "")
 
     def _row(self, phone: Phone) -> Adw.ActionRow:
         """One phone: its icon, name and how it's connected (a click opens its page); while it's
-        connected, the button that shows it."""
+        connected, the button that shows it: at the row's end, or in a narrow window under the words."""
         app = self.get_application()
         words = " · ".join(x for x in (phone.model if phone.model != phone.name else "",
                                        phone.problem or status_line(phone),
                                        battery_words(phone) if phone.online else "") if x)
         row = Adw.ActionRow(title=phone.name, subtitle=words, use_markup=False, activatable=True)
         row.add_prefix(phone_picture(phone, 40))
-        state = self.bluetooth.state(phone)
-        if state:
-            icon, tip = BLUETOOTH[state]
-            row.add_suffix(Gtk.Image(icon_name=icon, tooltip_text=tip))
         connected = app.is_connected(phone.id)
+        show = sign = None
         if connected:
             show = Gtk.Button(valign=Gtk.Align.CENTER, label="Show", tooltip_text=f"Show {phone.name}")
             show.connect("clicked", lambda _b, p=phone.id: app.open_window(p))
-            row.add_suffix(show)
+        state = self.bluetooth.state(phone)
+        if state:
+            icon, tip = BLUETOOTH[state]
+            sign = Gtk.Image(icon_name=icon, tooltip_text=tip)
+        box = words_box(row) if self.narrow and show else None
+        if box:
+            under = Gtk.Box(spacing=8, margin_top=8, css_classes=["ada-under"])
+            under.append(show)
+            if sign:
+                under.append(sign)
+            box.append(under)
+        else:
+            for part in (sign, show):
+                if part:
+                    row.add_suffix(part)
         # The row switches and opens a page: two targets, the switch and the rest of the row.
         switch = Gtk.Switch(active=connected, valign=Gtk.Align.CENTER,
                             tooltip_text="Connected" if connected else "Not connected")

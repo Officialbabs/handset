@@ -4,7 +4,9 @@ Windows nothing that does nothing there."""
 import importlib
 import os
 import tempfile
+import time
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import gi
@@ -39,6 +41,24 @@ def words(widget, found=None):
         words(child, found)
         child = child.get_next_sibling()
     return found
+
+
+def inside(widget):
+    """Every widget in a widget."""
+    child = widget.get_first_child()
+    while child:
+        yield child
+        yield from inside(child)
+        child = child.get_next_sibling()
+
+
+def turn(done, seconds=5):
+    """GLib's main loop until `done()`, or for so long."""
+    context, end = GLib.MainContext.default(), time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        context.iteration(False)
+        time.sleep(0.005)
+    return done()
 
 
 class FakeWatch:
@@ -114,6 +134,33 @@ class OfferedTest(unittest.TestCase):
                 everything = " ".join(said)
                 for other in ("install.sh", "usbmuxd", "VA-API", "android-tools", "Owly", "dock", "BlueZ", *never):
                     self.assertNotIn(other, everything)
+
+    def test_a_narrow_window_puts_the_button_under_the_words(self):
+        """The phone's name has the row's width to itself: beside a button, a switch and an arrow
+        a window 360 wide left it two letters to a line."""
+        self.on("linux")
+        window = self.window()
+
+        def button_under():
+            row = window.rows[0]
+            button = next(w for w in inside(row) if isinstance(w, Gtk.Button) and w.get_label() == "Show")
+            return button.is_ancestor(phones.words_box(row))
+
+        self.assertFalse(button_under())
+        window.set_default_size(360, 700)
+        window.present()
+        self.assertTrue(turn(lambda: window.narrow and button_under()))
+        row = window.rows[0]
+        self.assertTrue(turn(lambda: phones.words_box(row).get_width() > 110))
+        window.set_default_size(phones.NARROW + 40, 700)
+        self.assertTrue(turn(lambda: not window.narrow and not button_under()))
+
+    def test_the_count_is_of_phones_reached_now(self):
+        self.on("linux")
+        window = self.window()
+        self.assertEqual(window.page.subtext.get_label(), "1 phone, 1 connected")
+        window._phones_changed([PIXEL, replace(PIXEL, id="FAKE8", online=False, usb=False)])
+        self.assertEqual(window.page.subtext.get_label(), "2 phones, 1 connected")
 
     def test_adding_a_phone_asks_which_of_the_two_kinds(self):
         for name, pages in (("linux", "choose"), ("mac", "choose"), ("windows", "choose")):

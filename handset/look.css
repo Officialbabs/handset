@@ -136,7 +136,7 @@ row .title, row label.title { font-size: 14px; font-weight: 400; color: var(--ad
 row .subtitle, row label.subtitle { font-size: 12px; color: var(--ada-sub); opacity: 1; }
 row.property > box.header > box.title > .subtitle { opacity: 1; }
 row image.prefix, row > box.header > box.prefixes > image { color: var(--ada-sub); -gtk-icon-size: 20px; }
-row > box.header > box.suffixes > image { color: var(--ada-sub); -gtk-icon-size: 16px; }
+row > box.header > box.suffixes > image, row .ada-under > image { color: var(--ada-sub); -gtk-icon-size: 16px; }
 row.entry { background: var(--ada-tile); }
 row.entry > box.header > .editable-area, row.entry text { background: transparent; box-shadow: none; }
 row.entry:focus-within { outline: 2px solid var(--ada-ring); outline-offset: -2px; }
